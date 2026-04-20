@@ -52,6 +52,7 @@ pykja label ls
 pykja label create bug --color ff0000
 
 pykja task ls
+pykja task ls --title release --label bug --due-date 2026-04-20
 pykja task ls -f
 pykja task ls -n
 pykja task get 42

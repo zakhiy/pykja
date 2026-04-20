@@ -40,8 +40,8 @@ def _run(args: list[str], env: dict, check: bool = True) -> subprocess.Completed
     )
 
 
-def _ls(env: dict) -> list[dict]:
-    return json.loads(_run(["task", "ls"], env).stdout)
+def _ls(env: dict, *extra_args: str) -> list[dict]:
+    return json.loads(_run(["task", "ls", *extra_args], env).stdout)
 
 
 def _ls_nested(env: dict) -> dict:
@@ -535,6 +535,37 @@ def test_create_task_with_priority(pykja_env):
     )
     assert new_task is not None
     assert new_task["priority"] == "high"
+
+
+def test_ls_filters_by_title_label_and_due_date(pykja_env):
+    project_id = 2
+    create = _run(
+        ["task", "create", str(project_id), "Filter Target"],
+        pykja_env,
+    )
+    assert create.returncode == 0, create.stderr
+    created_task = next(task for task in _ls(pykja_env) if task["title"] == "Filter Target")
+
+    _run(["task", "label", "add", str(created_task["id"]), "bug"], pykja_env)
+    _run(
+        [
+            "task",
+            "patch",
+            str(created_task["id"]),
+            "due_date=2026-04-20T09:00:00Z",
+        ],
+        pykja_env,
+    )
+
+    tasks = _ls(pykja_env, "--title", "target")
+    assert [task["title"] for task in tasks] == ["Filter Target"]
+
+    tasks = _ls(pykja_env, "--label", "bug")
+    assert any(task["title"] == "Filter Target" for task in tasks)
+    assert all("bug" in [label.lower() for label in task["labels"]] for task in tasks)
+
+    tasks = _ls(pykja_env, "--due-date", "2026-04-20")
+    assert [task["title"] for task in tasks] == ["Filter Target"]
 
 
 def test_subtask_create_adds_child_relation(pykja_env):

@@ -109,6 +109,77 @@ def _flatten_tasks(projects: list[Project]) -> list[dict]:
     return flat_tasks
 
 
+def _task_matches_filters(
+    task: Task,
+    *,
+    title: str | None = None,
+    labels: list[str] | None = None,
+    due_date: str | None = None,
+) -> bool:
+    if title and title.lower() not in task["title"].lower():
+        return False
+
+    if labels:
+        task_labels = {label.lower() for label in task.get("labels", [])}
+        if not all(label.lower() in task_labels for label in labels):
+            return False
+
+    if due_date:
+        task_due_date = task.get("due_date")
+        if task_due_date is None or not task_due_date.startswith(due_date):
+            return False
+
+    return True
+
+
+def _filter_tasks(
+    projects: list[Project],
+    *,
+    title: str | None = None,
+    labels: list[str] | None = None,
+    due_date: str | None = None,
+) -> list[Project]:
+    if not title and not labels and not due_date:
+        return projects
+
+    filtered_projects: list[Project] = []
+    for project in projects:
+        filtered_buckets: list[Bucket] = []
+        for bucket in project["buckets"]:
+            filtered_buckets.append(
+                {
+                    "id": bucket["id"],
+                    "title": bucket["title"],
+                    "tasks": [
+                        task
+                        for task in bucket["tasks"]
+                        if _task_matches_filters(
+                            task, title=title, labels=labels, due_date=due_date
+                        )
+                    ],
+                }
+            )
+
+        filtered_projects.append(
+            {
+                "id": project["id"],
+                "title": project["title"],
+                "color": project["color"],
+                "identifier": project["identifier"],
+                "description": project["description"],
+                "created": project["created"],
+                "updated": project["updated"],
+                "is_archived": project["is_archived"],
+                "is_favorite": project["is_favorite"],
+                "parent_project_id": project["parent_project_id"],
+                "position": project["position"],
+                "buckets": filtered_buckets,
+            }
+        )
+
+    return filtered_projects
+
+
 def _project_catalog(projects: list[dict]) -> list[dict]:
     return [
         {
@@ -531,6 +602,20 @@ def task_ls(
     projects: Annotated[
         Optional[list[int]], typer.Argument(help="Project IDs to filter")
     ] = None,
+    title: Annotated[
+        Optional[str], typer.Option("--title", help="Filter tasks by title substring")
+    ] = None,
+    labels: Annotated[
+        Optional[list[str]],
+        typer.Option("--label", "-l", help="Filter tasks by label", case_sensitive=False),
+    ] = None,
+    due_date: Annotated[
+        Optional[str],
+        typer.Option(
+            "--due-date",
+            help="Filter tasks by due date prefix (for example 2026-04-20)",
+        ),
+    ] = None,
     formatted: Annotated[
         bool, typer.Option("--formatted", "-f", help="Output formatted table")
     ] = False,
@@ -542,7 +627,12 @@ def task_ls(
     ] = False,
 ):
     """List tasks directly from Vikunja."""
-    projects_data = _run(_load_projects(projects))
+    projects_data = _filter_tasks(
+        _run(_load_projects(projects)),
+        title=title,
+        labels=labels,
+        due_date=due_date,
+    )
     if nested:
         builtins.print(json.dumps({"projects": projects_data}))
     elif not formatted:
