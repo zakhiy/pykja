@@ -335,11 +335,15 @@ def _normalize_patch_fields(fields: dict) -> dict:
     return remote_fields
 
 
-async def _load_projects(project_ids: list[int] | None = None) -> list[Project]:
+async def _load_projects(
+    project_ids: list[int] | None = None, *, hydrate_tasks: bool = False
+) -> list[Project]:
     selected_project_ids = set(project_ids) if project_ids else None
     async with api.vikunja_client() as client:
         projects = await api.get_projects_snapshot(
-            client, project_ids=selected_project_ids
+            client,
+            project_ids=selected_project_ids,
+            hydrate_tasks=hydrate_tasks,
         )
     return _visible_projects(_filter_projects(projects, project_ids))
 
@@ -616,6 +620,13 @@ def task_ls(
             help="Filter tasks by due date prefix (for example 2026-04-20)",
         ),
     ] = None,
+    fresh: Annotated[
+        bool,
+        typer.Option(
+            "--fresh",
+            help="Hydrate each task with full task details before listing",
+        ),
+    ] = False,
     formatted: Annotated[
         bool, typer.Option("--formatted", "-f", help="Output formatted table")
     ] = False,
@@ -627,8 +638,9 @@ def task_ls(
     ] = False,
 ):
     """List tasks directly from Vikunja."""
+    hydrate_tasks = fresh or labels is not None or due_date is not None
     projects_data = _filter_tasks(
-        _run(_load_projects(projects)),
+        _run(_load_projects(projects, hydrate_tasks=hydrate_tasks)),
         title=title,
         labels=labels,
         due_date=due_date,

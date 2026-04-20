@@ -122,4 +122,7 @@ def pykja_env(vikunja_env):
     env = os.environ.copy()
     env["VIKUNJA_URL"] = vikunja_env["VIKUNJA_URL"]
     env["VIKUNJA_TOKEN"] = vikunja_env["VIKUNJA_TOKEN"]
+    for key, value in vikunja_env.items():
+        if key.startswith("TEST_"):
+            env[key] = value
     yield env

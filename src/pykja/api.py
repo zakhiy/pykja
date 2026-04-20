@@ -243,22 +243,62 @@ async def update_task_position(
 async def get_projects_snapshot(
     client: httpx.AsyncClient,
     project_ids: set[int] | None = None,
+    hydrate_tasks: bool = False,
 ) -> list[Project]:
-    project_views = await get_project_views(client, project_ids=project_ids)
+    project_views = await get_project_views(
+        client, project_ids=project_ids, hydrate_tasks=hydrate_tasks
+    )
     return [project for project, _view_id in project_views]
 
 
 async def get_project_views(
     client: httpx.AsyncClient,
     project_ids: set[int] | None = None,
+    hydrate_tasks: bool = False,
 ) -> list[tuple[Project, int]]:
     project_views = await get_project_views_raw(client, project_ids=project_ids)
 
     projects: list[tuple[Project, int]] = []
     for raw_project, view_id, raw_buckets in project_views:
-        projects.append((build_project(raw_project, raw_buckets), view_id))
+        buckets = raw_buckets
+        if hydrate_tasks:
+            buckets = await _hydrate_bucket_tasks(client, raw_buckets)
+        projects.append((build_project(raw_project, buckets), view_id))
 
     return projects
+
+
+async def _hydrate_bucket_tasks(
+    client: httpx.AsyncClient, raw_buckets: list[dict]
+) -> list[dict]:
+    task_ids: list[int] = []
+    for raw_bucket in raw_buckets:
+        for raw_task in raw_bucket.get("tasks") or []:
+            if isinstance(raw_task, dict) and isinstance(raw_task.get("id"), int):
+                task_ids.append(raw_task["id"])
+
+    if not task_ids:
+        return raw_buckets
+
+    hydrated_tasks = await asyncio.gather(*[get_task(client, task_id) for task_id in task_ids])
+    hydrated_by_id = {
+        task["id"]: task
+        for task in hydrated_tasks
+        if isinstance(task, dict) and isinstance(task.get("id"), int)
+    }
+
+    return [
+        {
+            **raw_bucket,
+            "tasks": [
+                hydrated_by_id.get(raw_task["id"], raw_task)
+                for raw_task in raw_bucket.get("tasks") or []
+                if isinstance(raw_task, dict) and isinstance(raw_task.get("id"), int)
+            ],
+        }
+        for raw_bucket in raw_buckets
+        if isinstance(raw_bucket, dict)
+    ]
 
 
 async def get_project_views_raw(

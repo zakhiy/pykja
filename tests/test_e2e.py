@@ -11,6 +11,8 @@ Test ordering matters: tests run top-to-bottom in a single session.
 import json
 import subprocess
 
+import httpx
+
 
 REQUIRED_TASK_ATTRS = {
     "id",
@@ -62,6 +64,46 @@ def _task(env: dict, task_id: int) -> dict:
 
 def _subtasks(env: dict, task_id: int) -> list[dict]:
     return json.loads(_run(["task", "subtask", "ls", str(task_id)], env).stdout)
+
+
+def _api_client(env: dict) -> httpx.Client:
+    return httpx.Client(
+        headers={"Authorization": f"Bearer {env['VIKUNJA_TOKEN']}"},
+        timeout=10.0,
+    )
+
+
+def _api_create_task(env: dict, title: str) -> int:
+    with _api_client(env) as client:
+        response = client.put(
+            f"{env['VIKUNJA_URL']}/projects/{env['TEST_PROJECT_ID']}/tasks",
+            json={"title": title, "bucket_id": int(env["TEST_BUCKET_TODO"])},
+        )
+        response.raise_for_status()
+        return response.json()["id"]
+
+
+def _api_label_id(env: dict, name: str) -> int:
+    with _api_client(env) as client:
+        response = client.get(f"{env['VIKUNJA_URL']}/labels")
+        response.raise_for_status()
+        label = next(item for item in response.json() if item["title"].lower() == name.lower())
+        return label["id"]
+
+
+def _api_patch_task(env: dict, task_id: int, payload: dict) -> None:
+    with _api_client(env) as client:
+        response = client.post(f"{env['VIKUNJA_URL']}/tasks/{task_id}", json=payload)
+        response.raise_for_status()
+
+
+def _api_add_label(env: dict, task_id: int, label_name: str) -> None:
+    with _api_client(env) as client:
+        response = client.put(
+            f"{env['VIKUNJA_URL']}/tasks/{task_id}/labels",
+            json={"label_id": _api_label_id(env, label_name)},
+        )
+        response.raise_for_status()
 
 
 def _bucket_task_titles(env: dict, project_title: str, bucket_title: str) -> list[str]:
@@ -584,7 +626,45 @@ def test_ls_filters_by_title_label_and_due_date(pykja_env):
     assert all("bug" in [label.lower() for label in task["labels"]] for task in tasks)
 
     tasks = _ls(pykja_env, "--due-date", "2026-04-20")
-    assert [task["title"] for task in tasks] == ["Filter Target"]
+    assert any(task["id"] == created_task["id"] for task in tasks)
+    assert all((task["due_date"] or "").startswith("2026-04-20") for task in tasks)
+
+
+def test_ls_fresh_exposes_fresh_metadata_for_api_injected_task(pykja_env):
+    due_date = "2026-05-01T12:00:00Z"
+    task_id = _api_create_task(pykja_env, "API Injected Task")
+    _api_patch_task(
+        pykja_env,
+        task_id,
+        {
+            "description": "Injected by direct API client",
+            "due_date": due_date,
+        },
+    )
+    _api_add_label(pykja_env, task_id, "bug")
+
+    listed = next(task for task in _ls(pykja_env, "--fresh") if task["id"] == task_id)
+    fetched = _task(pykja_env, task_id)
+
+    assert listed["title"] == fetched["title"]
+    assert listed["due_date"] == fetched["due_date"] == due_date
+    assert listed.get("description") == fetched["description"]
+    assert listed.get("created") == fetched["created"]
+    assert listed.get("updated") == fetched["updated"]
+    assert listed["labels"] == fetched["labels"]
+
+
+def test_ls_filters_use_fresh_metadata_for_api_injected_task(pykja_env):
+    due_date = "2026-05-02T12:00:00Z"
+    task_id = _api_create_task(pykja_env, "API Filter Freshness")
+    _api_patch_task(pykja_env, task_id, {"due_date": due_date})
+    _api_add_label(pykja_env, task_id, "feature")
+
+    label_filtered = _ls(pykja_env, "--label", "feature")
+    due_date_filtered = _ls(pykja_env, "--due-date", "2026-05-02")
+
+    assert any(task["id"] == task_id for task in label_filtered)
+    assert any(task["id"] == task_id for task in due_date_filtered)
 
 
 def test_subtask_create_adds_child_relation(pykja_env):

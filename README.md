@@ -53,6 +53,7 @@ pykja label create bug --color ff0000
 
 pykja task ls
 pykja task ls --title release --label bug --due-date 2026-04-20
+pykja task ls --fresh
 pykja task ls -f
 pykja task ls -n
 pykja task get 42
@@ -82,6 +83,7 @@ pykja task subtask rm 42 77
 - `pykja project ls` returns JSON project metadata only.
 - `pykja project ls -f` renders a compact project table.
 - `pykja task ls` returns flat JSON task data.
+- `pykja task ls --fresh` hydrates each task with full task metadata.
 - `pykja task ls -n` returns nested `projects -> buckets -> tasks` JSON.
 - `pykja task ls -f` renders a compact task table.
 
