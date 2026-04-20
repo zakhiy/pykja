@@ -1,0 +1,37 @@
+import os
+
+from .logger import get_logger
+
+
+log = get_logger("config")
+
+
+class ConfigError(RuntimeError):
+    """Raised when required runtime configuration is missing."""
+
+
+PRIORITY_LABELS: dict[int, str] = {
+    0: "",
+    1: "low",
+    2: "medium",
+    3: "high",
+    4: "urgent",
+    5: "DO NOW",
+}
+PRIORITY_NAMES: dict[str, int] = {v: k for k, v in PRIORITY_LABELS.items() if v}
+
+
+def require_token() -> str:
+    token = os.getenv("VIKUNJA_TOKEN")
+    if not token:
+        log.error("config_missing_token", env_var="VIKUNJA_TOKEN")
+        raise ConfigError("VIKUNJA_TOKEN is unset.")
+    return token
+
+
+def require_url() -> str:
+    base = os.getenv("VIKUNJA_URL", "")
+    if not base:
+        log.error("config_missing_url", env_var="VIKUNJA_URL")
+        raise ConfigError("VIKUNJA_URL is unset.")
+    return base

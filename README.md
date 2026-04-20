@@ -1,0 +1,107 @@
+# pykja
+
+`pykja` is a command-line client for [Vikunja](https://vikunja.io/) that talks to the API directly.
+
+It is aimed at fast terminal usage for listing, creating, moving, patching, labeling, and reordering tasks on Vikunja kanban boards.
+
+## Requirements
+
+- Python 3.13+
+- A reachable Vikunja instance
+- A Vikunja API token
+- A Vikunja API base URL ending in `/api/v1`
+
+## Installation
+
+```bash
+pip install pykja
+```
+
+## Configuration
+
+Set these environment variables before using the CLI:
+
+```bash
+export VIKUNJA_URL="https://your-vikunja.example.com/api/v1"
+export VIKUNJA_TOKEN="tk_your_token_here"
+```
+
+Optional logging controls:
+
+```bash
+export PYKJA_LOG_LEVEL="INFO"
+export PYKJA_LOG_FORMAT="auto"   # auto | console | json
+```
+
+## Usage
+
+Show top-level help:
+
+```bash
+pykja --help
+```
+
+Common commands:
+
+```bash
+pykja project ls
+pykja project ls -f
+pykja project create "New Project" --description "Created from CLI"
+
+pykja label ls
+pykja label create bug --color ff0000
+
+pykja task ls
+pykja task ls -f
+pykja task ls -n
+pykja task get 42
+
+pykja task create 2 "Ship PyPI release" --priority high
+pykja task patch 42 title="Updated title" due_date=2026-04-20T09:00:00Z
+pykja task done 42
+pykja task reopen 42
+
+pykja task label add 42 bug
+pykja task label rm 42 bug
+
+pykja task move 42
+pykja task move 42 --previous
+pykja task move 42 --bucket 12
+pykja task order 42 --top
+pykja task order 42 --before 41
+
+pykja task subtask ls 42
+pykja task subtask create 42 "Write release notes"
+pykja task subtask add 42 77
+pykja task subtask rm 42 77
+```
+
+## Output
+
+- `pykja project ls` returns JSON project metadata only.
+- `pykja project ls -f` renders a compact project table.
+- `pykja task ls` returns flat JSON task data.
+- `pykja task ls -n` returns nested `projects -> buckets -> tasks` JSON.
+- `pykja task ls -f` renders a compact task table.
+
+Project fields:
+
+```text
+id, title, color, identifier, description, created, updated,
+is_archived, is_favorite, parent_project_id, position, view_id
+```
+
+Task fields:
+
+```text
+id, title, identifier, bucket_id, bucket,
+project_id, project, project_color,
+priority, labels, done, due_date, percent_done, related_tasks
+```
+
+## Notes
+
+- `pykja project ls` is metadata-only and makes a single `GET /projects` request.
+- Task and bucket commands expect the target project to have a kanban view and buckets.
+- Parent project information is exposed as `parent_project_id`.
+- HTML descriptions returned by Vikunja are normalized to plain text for CLI output.

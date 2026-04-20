@@ -1,0 +1,27 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+*.egg-link
+*.so
+*.pth
+build/
+dist/
+wheels/
+*.egg-info
+.hatch/
+
+# Virtual environments
+.venv
+
+# Lint/typecheck caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Logs
+*.log
+*.prof
+
+# Version file (managed locally)
+.python-version
+

@@ -1,0 +1,14 @@
+version: '3'
+
+services:
+  vikunja:
+    image: vikunja/vikunja:latest
+    environment:
+      VIKUNJA_FILES_BASEPATH: /tmp/files
+      VIKUNJA_DATABASE_PATH: /tmp/vikunja.db
+      VIKUNJA_SERVICE_ENFORCE_SSL: "false"
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_CORS_ENABLE: "false"
+      VIKUNJA_SERVICE_PUBLICURL: http://localhost:3456/
+    ports:
+      - "3456:3456"

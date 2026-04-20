@@ -1,0 +1,630 @@
+"""
+End-to-end integration tests for pykja CLI.
+
+These tests run against a real Vikunja instance started via Docker.
+The `pykja_env` fixture manages the test Vikunja lifecycle and provides
+environment variables for the CLI.
+
+Test ordering matters: tests run top-to-bottom in a single session.
+"""
+
+import json
+import subprocess
+
+
+REQUIRED_TASK_ATTRS = {
+    "id",
+    "title",
+    "identifier",
+    "bucket_id",
+    "bucket",
+    "project_id",
+    "project",
+    "project_color",
+    "priority",
+    "labels",
+    "done",
+    "due_date",
+    "percent_done",
+    "related_tasks",
+}
+
+
+def _run(args: list[str], env: dict, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["uv", "run", "pykja", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def _ls(env: dict) -> list[dict]:
+    return json.loads(_run(["task", "ls"], env).stdout)
+
+
+def _ls_nested(env: dict) -> dict:
+    return json.loads(_run(["task", "ls", "-n"], env).stdout)
+
+
+def _projects(env: dict) -> list[dict]:
+    return json.loads(_run(["project", "ls"], env).stdout)
+
+
+def _labels(env: dict) -> list[dict]:
+    return json.loads(_run(["label", "ls"], env).stdout)
+
+
+def _task(env: dict, task_id: int) -> dict:
+    return json.loads(_run(["task", "get", str(task_id)], env).stdout)
+
+
+def _subtasks(env: dict, task_id: int) -> list[dict]:
+    return json.loads(_run(["task", "subtask", "ls", str(task_id)], env).stdout)
+
+
+def _bucket_task_titles(env: dict, project_title: str, bucket_title: str) -> list[str]:
+    data = _ls_nested(env)
+    project = next(item for item in data["projects"] if item["title"] == project_title)
+    bucket = next(item for item in project["buckets"] if item["title"] == bucket_title)
+    return [task["title"] for task in bucket["tasks"]]
+
+
+def _project_buckets(env: dict, project_title: str) -> list[dict]:
+    data = _ls_nested(env)
+    project = next(item for item in data["projects"] if item["title"] == project_title)
+    return project["buckets"]
+
+
+def _original_task(env: dict) -> dict:
+    return min(_ls(env), key=lambda task: task["id"])
+
+
+def test_ls_returns_seeded_task(pykja_env):
+    tasks = _ls(pykja_env)
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "First Task"
+    assert tasks[0]["done"] is False
+
+
+def test_task_has_all_required_attributes(pykja_env):
+    tasks = _ls(pykja_env)
+    for task in tasks:
+        missing = REQUIRED_TASK_ATTRS - set(task.keys())
+        assert not missing, f"Task {task.get('id')} missing attributes: {missing}"
+
+
+def test_ls_nested_shows_all_buckets_including_empty(pykja_env):
+    data = _ls_nested(pykja_env)
+    assert "projects" in data
+    assert len(data["projects"]) >= 1
+
+    project = next(
+        (p for p in data["projects"] if p["title"] == "Test E2E Project"), None
+    )
+    assert project is not None
+    assert project["updated"] is not None
+
+    bucket_titles = {bucket["title"] for bucket in project["buckets"]}
+    assert "Doing" in bucket_titles or "In Progress" in bucket_titles
+    assert "Done" in bucket_titles
+
+    for bucket in project["buckets"]:
+        if bucket["title"] in ("To Do", "To-Do"):
+            assert len(bucket["tasks"]) == 1
+        else:
+            assert len(bucket["tasks"]) == 0
+
+
+def test_nested_tasks_have_all_attributes(pykja_env):
+    nested_task_attrs = {
+        "id",
+        "title",
+        "identifier",
+        "priority",
+        "labels",
+        "done",
+        "due_date",
+        "percent_done",
+        "related_tasks",
+    }
+    data = _ls_nested(pykja_env)
+    for project in data["projects"]:
+        for bucket in project["buckets"]:
+            for task in bucket["tasks"]:
+                missing = nested_task_attrs - set(task.keys())
+                assert not missing, f"Task {task.get('id')} missing: {missing}"
+
+
+def test_ls_formatted_renders_table(pykja_env):
+    env = pykja_env.copy()
+    env["COLUMNS"] = "200"
+
+    result = _run(["task", "ls", "-f"], env)
+    assert "ID" in result.stdout
+    assert "Title" in result.stdout
+    assert "Priority" in result.stdout
+
+
+def test_top_level_help_prioritizes_noun_subcommands(pykja_env):
+    result = _run(["--help"], pykja_env)
+    assert "project" in result.stdout
+    assert "task" in result.stdout
+    assert "label" in result.stdout
+
+
+def test_removed_legacy_ls_alias_no_longer_exists(pykja_env):
+    result = _run(["ls"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_task_create_alias_no_longer_exists(pykja_env):
+    result = _run(["create", "2", "Alias Task"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_projects_alias_no_longer_exists(pykja_env):
+    result = _run(["projects"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_project_create_alias_no_longer_exists(pykja_env):
+    result = _run(["project-create", "Alias Project"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_task_label_alias_no_longer_exists(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+    result = _run(["label", task_id, "add", "bug"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_subtask_add_alias_no_longer_exists(pykja_env):
+    result = _run(["subtask-add", "1", "2"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_removed_legacy_subtask_rm_alias_no_longer_exists(pykja_env):
+    result = _run(["subtask-rm", "1", "2"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_projects_returns_project_metadata(pykja_env):
+    projects = _projects(pykja_env)
+    project = next(
+        (item for item in projects if item["title"] == "Test E2E Project"), None
+    )
+    assert project is not None
+    assert isinstance(project["view_id"], int)
+    assert project["updated"] is not None
+    assert project["created"] is not None
+    assert "buckets" not in project
+    assert "task_count" not in project
+
+
+def test_projects_lists_all_project_metadata(pykja_env):
+    projects = _projects(pykja_env)
+    project = next(item for item in projects if item["title"] == "Test E2E Project")
+
+    assert set(project.keys()) >= {
+        "id",
+        "title",
+        "color",
+        "identifier",
+        "description",
+        "created",
+        "updated",
+        "is_archived",
+        "is_favorite",
+        "parent_project_id",
+        "position",
+        "view_id",
+    }
+
+
+def test_projects_filter_by_id_returns_matching_project(pykja_env):
+    projects = json.loads(_run(["project", "ls", "2"], pykja_env).stdout)
+    assert len(projects) == 1
+    assert projects[0]["id"] == 2
+
+
+def test_projects_formatted_renders_table(pykja_env):
+    env = pykja_env.copy()
+    env["COLUMNS"] = "200"
+
+    result = _run(["project", "ls", "-f"], env)
+    assert "ID" in result.stdout
+    assert "Updated" in result.stdout
+    assert "Title" in result.stdout
+
+
+def test_project_create_adds_project(pykja_env):
+    result = _run(
+        ["project", "create", "CLI Project", "--description", "Created from test"],
+        pykja_env,
+    )
+    assert result.returncode == 0
+    assert "Created project" in result.stdout
+
+    projects = _projects(pykja_env)
+    created = next(
+        (project for project in projects if project["title"] == "CLI Project"), None
+    )
+    assert created is not None
+    assert created["description"] == "Created from test"
+
+
+def test_project_bucket_create_adds_bucket_to_board(pykja_env):
+    result = _run(["project", "bucket", "create", "2", "In Review"], pykja_env)
+    assert result.returncode == 0
+    assert "Created bucket" in result.stdout
+
+    buckets = _project_buckets(pykja_env, "Test E2E Project")
+    created = next(
+        (bucket for bucket in buckets if bucket["title"] == "In Review"), None
+    )
+    assert created is not None
+    assert created["tasks"] == []
+
+
+def test_task_project_set_moves_task_to_child_project(pykja_env):
+    create_project = _run(
+        ["project", "create", "Child Project", "--parent", "2"], pykja_env
+    )
+    assert create_project.returncode == 0
+
+    projects = _projects(pykja_env)
+    child_project = next(
+        (project for project in projects if project["title"] == "Child Project"), None
+    )
+    assert child_project is not None
+
+    create_bucket = _run(
+        ["project", "bucket", "create", str(child_project["id"]), "Inbox"], pykja_env
+    )
+    assert create_bucket.returncode == 0
+
+    create_task = _run(["task", "create", "2", "Cross Project Task"], pykja_env)
+    assert create_task.returncode == 0
+
+    original_task = next(
+        task for task in _ls(pykja_env) if task["title"] == "Cross Project Task"
+    )
+    result = _run(
+        ["task", "project", "set", str(original_task["id"]), str(child_project["id"])],
+        pykja_env,
+    )
+    assert result.returncode == 0
+    assert "moved to project" in result.stdout
+
+    updated_task = _task(pykja_env, original_task["id"])
+    assert updated_task["project_id"] == child_project["id"]
+    assert updated_task["project"] == "Child Project"
+
+    cleanup = _run(["task", "rm", str(original_task["id"])], pykja_env)
+    assert cleanup.returncode == 0
+
+
+def test_labels_lists_seeded_labels(pykja_env):
+    labels = _labels(pykja_env)
+    titles = {label["title"] for label in labels}
+    assert "bug" in titles
+    assert "feature" in titles
+
+
+def test_label_create_adds_label(pykja_env):
+    result = _run(
+        ["label", "create", "system-reminder", "--color", "ffaa00"], pykja_env
+    )
+    assert result.returncode == 0
+    assert "Created label" in result.stdout
+
+    labels = _labels(pykja_env)
+    created = next(
+        (label for label in labels if label["title"] == "system-reminder"), None
+    )
+    assert created is not None
+    assert created["color"] == "ffaa00"
+
+
+def test_task_returns_detailed_context(pykja_env):
+    tasks = _ls(pykja_env)
+    task = _task(pykja_env, tasks[0]["id"])
+    assert task["title"] == "First Task"
+    assert task["project"] == "Test E2E Project"
+    assert task["bucket"] in ("To Do", "To-Do")
+    assert "description" in task
+
+
+def test_subtasks_empty_by_default(pykja_env):
+    tasks = _ls(pykja_env)
+    assert _subtasks(pykja_env, tasks[0]["id"]) == []
+
+
+def test_patch_title(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "patch", task_id, "title=Patched Title"], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert updated[0]["title"] == "Patched Title"
+
+
+def test_patch_priority(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "patch", task_id, "priority=urgent"], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert updated[0]["priority"] == "urgent"
+
+
+def test_patch_invalid_format_fails(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    result = _run(["task", "patch", task_id, "badformat"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_label_add(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "label", "add", task_id, "bug"], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert "bug" in updated[0]["labels"]
+
+
+def test_label_add_second(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "label", "add", task_id, "feature"], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert "bug" in updated[0]["labels"]
+    assert "feature" in updated[0]["labels"]
+
+
+def test_label_remove(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "label", "rm", task_id, "bug"], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert "bug" not in updated[0]["labels"]
+    assert "feature" in updated[0]["labels"]
+
+
+def test_label_invalid_action_fails(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    result = _run(["task", "label", "toggle", task_id, "bug"], pykja_env, check=False)
+    assert result.returncode != 0
+
+
+def test_move_advances_bucket(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+    original_bucket = tasks[0]["bucket"]
+
+    _run(["task", "move", task_id], pykja_env)
+
+    updated = _ls(pykja_env)
+    assert updated[0]["bucket"] != original_bucket
+
+
+def test_move_to_explicit_bucket(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+    project = _project_buckets(pykja_env, "Test E2E Project")
+    done_bucket = next(bucket for bucket in project if bucket["title"] == "Done")
+
+    _run(["task", "move", task_id, "--bucket", str(done_bucket["id"])], pykja_env)
+
+    updated = _ls(pykja_env)
+    moved_task = next(task for task in updated if str(task["id"]) == task_id)
+    assert moved_task["bucket"] == "Done"
+
+
+def test_move_to_previous_bucket(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "move", task_id, "--previous"], pykja_env)
+
+    updated = _ls(pykja_env)
+    moved_task = next(task for task in updated if str(task["id"]) == task_id)
+    assert moved_task["bucket"] == "Doing"
+
+
+def test_move_previous_conflicts_with_explicit_bucket(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+    project = _project_buckets(pykja_env, "Test E2E Project")
+    done_bucket = next(bucket for bucket in project if bucket["title"] == "Done")
+
+    result = _run(
+        ["task", "move", task_id, "--previous", "--bucket", str(done_bucket["id"])],
+        pykja_env,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Use either --bucket or --previous" in result.stdout
+
+
+def test_done_marks_task_done_in_ls(pykja_env):
+    tasks = _ls(pykja_env)
+    assert len(tasks) >= 1
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "done", task_id], pykja_env)
+
+    remaining = _ls(pykja_env)
+    done_task = next((task for task in remaining if str(task["id"]) == task_id), None)
+    assert done_task is not None
+    assert done_task["done"] is True
+
+
+def test_done_keeps_task_in_ls(pykja_env):
+    tasks = _ls(pykja_env)
+    assert len(tasks) == 1
+    assert tasks[0]["done"] is True
+
+
+def test_nested_after_done_still_shows_buckets(pykja_env):
+    data = _ls_nested(pykja_env)
+    project = next(
+        (item for item in data["projects"] if item["title"] == "Test E2E Project"), None
+    )
+    assert project is not None
+    assert len(project["buckets"]) >= 3
+    assert sum(len(bucket["tasks"]) for bucket in project["buckets"]) == 1
+    assert (
+        sum(
+            1
+            for bucket in project["buckets"]
+            for task in bucket["tasks"]
+            if task["done"] is True
+        )
+        == 1
+    )
+
+
+def test_reopen_marks_task_not_done(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "reopen", task_id], pykja_env)
+
+    reopened = _ls(pykja_env)
+    reopened_task = next(task for task in reopened if str(task["id"]) == task_id)
+    assert reopened_task["done"] is False
+
+
+def test_create_task(pykja_env):
+    project_id = 2
+    result = _run(["task", "create", str(project_id), "Test Create"], pykja_env)
+    assert result.returncode == 0, result.stderr
+    assert "Created task" in result.stdout
+
+    tasks = _ls(pykja_env)
+    new_task = next((task for task in tasks if task["title"] == "Test Create"), None)
+    assert new_task is not None
+    assert new_task["project_id"] == project_id
+
+
+def test_create_task_with_priority(pykja_env):
+    project_id = 2
+    _run(
+        ["task", "create", str(project_id), "Task with priority", "-p", "high"],
+        pykja_env,
+    )
+
+    tasks = _ls(pykja_env)
+    new_task = next(
+        (task for task in tasks if task["title"] == "Task with priority"), None
+    )
+    assert new_task is not None
+    assert new_task["priority"] == "high"
+
+
+def test_subtask_create_adds_child_relation(pykja_env):
+    parent = _original_task(pykja_env)
+
+    result = _run(
+        ["task", "subtask", "create", str(parent["id"]), "Child Task"], pykja_env
+    )
+    assert result.returncode == 0
+
+    subtasks = _subtasks(pykja_env, parent["id"])
+    child = next((task for task in subtasks if task["title"] == "Child Task"), None)
+    assert child is not None
+
+
+def test_subtask_add_and_remove_existing_task(pykja_env):
+    parent = _original_task(pykja_env)
+    existing = next(
+        task for task in _ls(pykja_env) if task["title"] == "Task with priority"
+    )
+
+    _run(["task", "subtask", "add", str(parent["id"]), str(existing["id"])], pykja_env)
+
+    subtasks = _subtasks(pykja_env, parent["id"])
+    assert any(task["id"] == existing["id"] for task in subtasks)
+
+    _run(["task", "subtask", "rm", str(parent["id"]), str(existing["id"])], pykja_env)
+
+    subtasks = _subtasks(pykja_env, parent["id"])
+    assert not any(task["id"] == existing["id"] for task in subtasks)
+
+
+def test_order_repositions_tasks_within_bucket(pykja_env):
+    project_id = 2
+    _run(["task", "create", str(project_id), "Order One"], pykja_env)
+    _run(["task", "create", str(project_id), "Order Two"], pykja_env)
+
+    tasks = _ls(pykja_env)
+    order_one = next(task for task in tasks if task["title"] == "Order One")
+    order_two = next(task for task in tasks if task["title"] == "Order Two")
+
+    _run(
+        ["task", "order", str(order_two["id"]), "--before", str(order_one["id"])],
+        pykja_env,
+    )
+
+    titles = _bucket_task_titles(pykja_env, "Test E2E Project", order_one["bucket"])
+    assert titles.index("Order Two") < titles.index("Order One")
+
+
+def test_order_supports_bottom_and_top(pykja_env):
+    tasks = _ls(pykja_env)
+    order_one = next(task for task in tasks if task["title"] == "Order One")
+    order_two = next(task for task in tasks if task["title"] == "Order Two")
+
+    _run(["task", "order", str(order_two["id"]), "--bottom"], pykja_env)
+    titles = _bucket_task_titles(pykja_env, "Test E2E Project", order_one["bucket"])
+    assert titles[-1] == "Order Two"
+
+    _run(["task", "order", str(order_two["id"]), "--top"], pykja_env)
+    titles = _bucket_task_titles(pykja_env, "Test E2E Project", order_one["bucket"])
+    assert titles[0] == "Order Two"
+
+
+def test_order_requires_single_strategy(pykja_env):
+    tasks = _ls(pykja_env)
+    order_one = next(task for task in tasks if task["title"] == "Order One")
+    order_two = next(task for task in tasks if task["title"] == "Order Two")
+
+    result = _run(
+        [
+            "task",
+            "order",
+            str(order_two["id"]),
+            "--before",
+            str(order_one["id"]),
+            "--top",
+        ],
+        pykja_env,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Choose exactly one" in result.stdout
+
+
+def test_rm_deletes_task(pykja_env):
+    tasks = _ls(pykja_env)
+    doomed = next(task for task in tasks if task["title"] == "Test Create")
+
+    _run(["task", "rm", str(doomed["id"])], pykja_env)
+
+    remaining = _ls(pykja_env)
+    assert not any(task["id"] == doomed["id"] for task in remaining)
