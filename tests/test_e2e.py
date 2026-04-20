@@ -537,6 +537,25 @@ def test_create_task_with_priority(pykja_env):
     assert new_task["priority"] == "high"
 
 
+def test_create_task_with_due_date_persists(pykja_env):
+    project_id = 2
+    due_date = "2026-04-20T09:00:00Z"
+
+    _run(
+        ["task", "create", str(project_id), "Task with due date", "-d", due_date],
+        pykja_env,
+    )
+
+    tasks = _ls(pykja_env)
+    new_task = next(
+        (task for task in tasks if task["title"] == "Task with due date"), None
+    )
+    assert new_task is not None
+
+    fetched_task = _task(pykja_env, new_task["id"])
+    assert fetched_task["due_date"] == due_date
+
+
 def test_ls_filters_by_title_label_and_due_date(pykja_env):
     project_id = 2
     create = _run(

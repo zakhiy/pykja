@@ -985,6 +985,9 @@ def task_create(
                 bucket_id=target_bucket_id,
                 **payload,
             )
+            if due_date and raw_task.get("id") is not None:
+                await api.patch_task(client, raw_task["id"], {"due_date": due_date})
+                raw_task = await api.get_task(client, raw_task["id"])
             return build_task(raw_task)
 
     task = _run(_create())
