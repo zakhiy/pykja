@@ -310,6 +310,16 @@ def _parse_fields(fields: list[str]) -> dict:
         if "=" not in field:
             _die(f"Bad format: {field!r} — use key=value")
         key, _, value = field.partition("=")
+        lowered = value.lower()
+        if lowered == "true":
+            parsed[key] = True
+            continue
+        if lowered == "false":
+            parsed[key] = False
+            continue
+        if lowered in ("none", "null"):
+            parsed[key] = None
+            continue
         try:
             parsed[key] = int(value)
             continue
@@ -333,6 +343,15 @@ def _normalize_patch_fields(fields: dict) -> dict:
             _die(f"Unknown priority. Valid: {list(PRIORITY_NAMES.keys())}")
         remote_fields["priority"] = PRIORITY_NAMES[key]
     return remote_fields
+
+
+async def _patch_task_fields(client, task_id: int, fields: dict) -> dict:
+    current_task = await api.get_task(client, task_id)
+    if not current_task:
+        _die(f"Task {task_id} not found")
+
+    current_task.update(fields)
+    return await api.patch_task(client, task_id, current_task)
 
 
 async def _load_projects(
@@ -661,7 +680,7 @@ def task_done(task_id: Annotated[int, typer.Argument(help="Task ID to mark done"
 
     async def _done() -> None:
         async with api.vikunja_client() as client:
-            await api.patch_task(client, task_id, {"done": True})
+            await _patch_task_fields(client, task_id, {"done": True})
 
     _run(_done())
     print(f"[green]✓[/green] Task [bold]{task_id}[/bold] marked done.")
@@ -673,7 +692,7 @@ def task_reopen(task_id: Annotated[int, typer.Argument(help="Task ID to reopen")
 
     async def _reopen() -> None:
         async with api.vikunja_client() as client:
-            await api.patch_task(client, task_id, {"done": False})
+            await _patch_task_fields(client, task_id, {"done": False})
 
     _run(_reopen())
     print(f"[green]↺[/green] Task [bold]{task_id}[/bold] reopened.")
@@ -879,7 +898,7 @@ def task_patch(
 
     async def _patch() -> None:
         async with api.vikunja_client() as client:
-            await api.patch_task(client, task_id, remote_fields)
+            await _patch_task_fields(client, task_id, remote_fields)
 
     _run(_patch())
     print(f"[green]✓[/green] Task [bold]{task_id}[/bold] patched: {parsed}")
@@ -998,7 +1017,7 @@ def task_create(
                 **payload,
             )
             if due_date and raw_task.get("id") is not None:
-                await api.patch_task(client, raw_task["id"], {"due_date": due_date})
+                await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
                 raw_task = await api.get_task(client, raw_task["id"])
             return build_task(raw_task)
 

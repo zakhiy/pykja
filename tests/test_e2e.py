@@ -405,6 +405,50 @@ def test_patch_priority(pykja_env):
     assert updated[0]["priority"] == "urgent"
 
 
+def test_done_then_patch_description_preserves_done_state(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "done", task_id], pykja_env)
+    _run(["task", "patch", task_id, "description=Done and described"], pykja_env)
+
+    updated = _task(pykja_env, int(task_id))
+    assert updated["done"] is True
+    assert updated["description"] == "Done and described"
+
+
+def test_patch_description_then_done_preserves_description(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "patch", task_id, "description=Describe then done"], pykja_env)
+    _run(["task", "done", task_id], pykja_env)
+
+    updated = _task(pykja_env, int(task_id))
+    assert updated["done"] is True
+    assert updated["description"] == "Describe then done"
+
+
+def test_patch_supports_done_and_description_together(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(
+        [
+            "task",
+            "patch",
+            task_id,
+            "done=true",
+            "description=Combined patch description",
+        ],
+        pykja_env,
+    )
+
+    updated = _task(pykja_env, int(task_id))
+    assert updated["done"] is True
+    assert updated["description"] == "Combined patch description"
+
+
 def test_patch_invalid_format_fails(pykja_env):
     tasks = _ls(pykja_env)
     task_id = str(tasks[0]["id"])
