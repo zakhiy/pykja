@@ -251,6 +251,20 @@ def _find_bucket(project: Project, bucket_id: int) -> Bucket | None:
     )
 
 
+def _resolve_bucket(project: Project, bucket_ref: str | None) -> Bucket | None:
+    if bucket_ref is None:
+        return None
+
+    if bucket_ref.isdigit():
+        return _find_bucket(project, int(bucket_ref))
+
+    lowered_ref = bucket_ref.lower()
+    return next(
+        (bucket for bucket in project["buckets"] if bucket["title"].lower() == lowered_ref),
+        None,
+    )
+
+
 def _task_position(raw_task: dict, fallback_index: int) -> float:
     position = raw_task.get("position")
     if isinstance(position, (int, float)):
@@ -585,7 +599,7 @@ def task_project_set(
     task_id: Annotated[int, typer.Argument(help="Task ID")],
     project_id: Annotated[int, typer.Argument(help="Destination project ID")],
     bucket_id: Annotated[
-        Optional[int], typer.Option("--bucket", "-b", help="Destination bucket ID")
+        Optional[str], typer.Option("--bucket", "-b", help="Destination bucket ID or title")
     ] = None,
 ):
     """Move a task to another project."""
@@ -608,8 +622,11 @@ def task_project_set(
                 if not target_project["buckets"]:
                     _die(f"Project {project_id} has no buckets")
                 target_bucket_id = target_project["buckets"][0]["id"]
-            elif _find_bucket(target_project, target_bucket_id) is None:
-                _die(f"Bucket {target_bucket_id} not found in project {project_id}")
+            else:
+                target_bucket = _resolve_bucket(target_project, target_bucket_id)
+                if target_bucket is None:
+                    _die(f"Bucket {target_bucket_id} not found in project {project_id}")
+                target_bucket_id = target_bucket["id"]
 
             await api.patch_task(
                 client,
@@ -716,7 +733,7 @@ def task_reopen(task_id: Annotated[int, typer.Argument(help="Task ID to reopen")
 def task_move(
     task_id: Annotated[int, typer.Argument(help="Task ID to advance to next bucket")],
     bucket_id: Annotated[
-        Optional[int], typer.Option("--bucket", "-b", help="Destination bucket ID")
+        Optional[str], typer.Option("--bucket", "-b", help="Destination bucket ID or title")
     ] = None,
     previous: Annotated[
         bool,
@@ -746,7 +763,7 @@ def task_move(
                 if target_bucket is None:
                     _die("Cannot determine target bucket")
             else:
-                target_bucket = _find_bucket(ref["project"], bucket_id)
+                target_bucket = _resolve_bucket(ref["project"], bucket_id)
                 if target_bucket is None:
                     _die(
                         f"Bucket {bucket_id} not found in project {ref['project']['id']}"
@@ -980,8 +997,8 @@ def task_create(
     project_id: Annotated[int, typer.Argument(help="Project ID")],
     title: Annotated[str, typer.Argument(help="Task title")],
     bucket_id: Annotated[
-        Optional[int],
-        typer.Option("--bucket", "-b", help="Bucket ID (defaults to first bucket)"),
+        Optional[str],
+        typer.Option("--bucket", "-b", help="Bucket ID or title (defaults to first bucket)"),
     ] = None,
     priority: Annotated[
         Optional[str],
@@ -1009,6 +1026,15 @@ def task_create(
                 if not project["buckets"]:
                     _die("Project has no buckets")
                 target_bucket_id = project["buckets"][0]["id"]
+            else:
+                projects = await api.get_projects_snapshot(client)
+                project = next((item for item in projects if item["id"] == project_id), None)
+                if project is None:
+                    _die(f"Project {project_id} not found")
+                target_bucket = _resolve_bucket(project, target_bucket_id)
+                if target_bucket is None:
+                    _die(f"Bucket {target_bucket_id} not found in project {project_id}")
+                target_bucket_id = target_bucket["id"]
 
             requested_labels = []
             label_ids: list[int] = []

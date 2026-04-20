@@ -521,6 +521,17 @@ def test_move_to_explicit_bucket(pykja_env):
     assert moved_task["bucket"] == "Done"
 
 
+def test_move_to_bucket_by_title(pykja_env):
+    tasks = _ls(pykja_env)
+    task_id = str(tasks[0]["id"])
+
+    _run(["task", "move", task_id, "--bucket", "Done"], pykja_env)
+
+    updated = _ls(pykja_env)
+    moved_task = next(task for task in updated if str(task["id"]) == task_id)
+    assert moved_task["bucket"] == "Done"
+
+
 def test_move_to_previous_bucket(pykja_env):
     tasks = _ls(pykja_env)
     task_id = str(tasks[0]["id"])
@@ -606,6 +617,31 @@ def test_create_task(pykja_env):
     new_task = next((task for task in tasks if task["title"] == "Test Create"), None)
     assert new_task is not None
     assert new_task["project_id"] == project_id
+
+
+def test_create_task_in_bucket_by_title(pykja_env):
+    project_id = 2
+    result = _run(
+        ["task", "create", str(project_id), "Bucket Named Create", "--bucket", "Done"],
+        pykja_env,
+    )
+    assert result.returncode == 0, result.stderr
+
+    tasks = _ls(pykja_env)
+    new_task = next((task for task in tasks if task["title"] == "Bucket Named Create"), None)
+    assert new_task is not None
+    assert new_task["bucket"] == "Done"
+
+
+def test_create_task_in_missing_bucket_fails(pykja_env):
+    project_id = 2
+    result = _run(
+        ["task", "create", str(project_id), "Missing Bucket Create", "--bucket", "Missing"],
+        pykja_env,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Bucket Missing not found in project 2" in result.stdout
 
 
 def test_create_task_with_priority(pykja_env):
