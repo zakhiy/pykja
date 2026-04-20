@@ -642,6 +642,34 @@ def test_create_task_with_due_date_persists(pykja_env):
     assert fetched_task["due_date"] == due_date
 
 
+def test_create_task_with_labels_persists(pykja_env):
+    project_id = 2
+
+    _run(
+        ["task", "create", str(project_id), "Task with labels", "--labels", "bug,feature"],
+        pykja_env,
+    )
+
+    tasks = _ls(pykja_env, "--label", "bug")
+    new_task = next((task for task in tasks if task["title"] == "Task with labels"), None)
+    assert new_task is not None
+    assert sorted(label.lower() for label in new_task["labels"]) == ["bug", "feature"]
+
+
+def test_create_task_with_unknown_label_fails(pykja_env):
+    project_id = 2
+
+    result = _run(
+        ["task", "create", str(project_id), "Task bad label", "--labels", "missing-label"],
+        pykja_env,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Unknown label: missing-label" in result.stdout
+    assert not any(task["title"] == "Task bad label" for task in _ls(pykja_env))
+
+
 def test_ls_filters_by_title_label_and_due_date(pykja_env):
     project_id = 2
     create = _run(

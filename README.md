@@ -59,6 +59,7 @@ pykja task ls -n
 pykja task get 42
 
 pykja task create 2 "Ship PyPI release" --priority high
+pykja task create 2 "Fix login" --labels bug,feature
 pykja task patch 42 title="Updated title" due_date=2026-04-20T09:00:00Z
 pykja task done 42
 pykja task reopen 42
@@ -86,6 +87,7 @@ pykja task subtask rm 42 77
 - `pykja task ls --fresh` hydrates each task with full task metadata.
 - `pykja task ls -n` returns nested `projects -> buckets -> tasks` JSON.
 - `pykja task ls -f` renders a compact task table.
+- `pykja task create --labels` expects labels to already exist and adds them after task creation.
 
 Project fields:
 

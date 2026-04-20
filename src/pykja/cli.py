@@ -354,6 +354,20 @@ async def _patch_task_fields(client, task_id: int, fields: dict) -> dict:
     return await api.patch_task(client, task_id, current_task)
 
 
+async def _resolve_label_ids(client, labels: list[str]) -> list[int]:
+    if not labels:
+        return []
+
+    label_map = await api.get_label_map(client)
+    label_ids: list[int] = []
+    for label in labels:
+        label_info = label_map.get(label.lower())
+        if label_info is None:
+            _die(f"Unknown label: {label}. Create it first with `pykja label create`.")
+        label_ids.append(label_info["id"])
+    return label_ids
+
+
 async def _load_projects(
     project_ids: list[int] | None = None, *, hydrate_tasks: bool = False
 ) -> list[Project]:
@@ -996,6 +1010,8 @@ def task_create(
                     _die("Project has no buckets")
                 target_bucket_id = project["buckets"][0]["id"]
 
+            requested_labels = []
+            label_ids: list[int] = []
             payload: dict = {}
             if priority:
                 priority_name = priority.lower().strip()
@@ -1003,9 +1019,8 @@ def task_create(
                     _die(f"Unknown priority. Valid: {list(PRIORITY_NAMES.keys())}")
                 payload["priority"] = PRIORITY_NAMES[priority_name]
             if labels:
-                payload["labels"] = [
-                    label.strip() for label in labels.split(",") if label.strip()
-                ]
+                requested_labels = [label.strip() for label in labels.split(",") if label.strip()]
+                label_ids = await _resolve_label_ids(client, requested_labels)
             if due_date:
                 payload["due_date"] = due_date
 
@@ -1016,8 +1031,12 @@ def task_create(
                 bucket_id=target_bucket_id,
                 **payload,
             )
+            if requested_labels and raw_task.get("id") is not None:
+                for label_id in label_ids:
+                    await api.add_label(client, raw_task["id"], label_id)
             if due_date and raw_task.get("id") is not None:
                 await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
+            if raw_task.get("id") is not None and (requested_labels or due_date):
                 raw_task = await api.get_task(client, raw_task["id"])
             return build_task(raw_task)
 
@@ -1053,6 +1072,8 @@ def task_subtask_create(
             if ref is None:
                 _die(f"Parent task {parent_task_id} not found")
 
+            requested_labels = []
+            label_ids: list[int] = []
             payload: dict = {}
             if priority:
                 priority_name = priority.lower().strip()
@@ -1060,9 +1081,8 @@ def task_subtask_create(
                     _die(f"Unknown priority. Valid: {list(PRIORITY_NAMES.keys())}")
                 payload["priority"] = PRIORITY_NAMES[priority_name]
             if labels:
-                payload["labels"] = [
-                    label.strip() for label in labels.split(",") if label.strip()
-                ]
+                requested_labels = [label.strip() for label in labels.split(",") if label.strip()]
+                label_ids = await _resolve_label_ids(client, requested_labels)
             if due_date:
                 payload["due_date"] = due_date
 
@@ -1073,6 +1093,13 @@ def task_subtask_create(
                 bucket_id=ref["bucket"]["id"],
                 **payload,
             )
+            if requested_labels and raw_task.get("id") is not None:
+                for label_id in label_ids:
+                    await api.add_label(client, raw_task["id"], label_id)
+            if due_date and raw_task.get("id") is not None:
+                await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
+            if raw_task.get("id") is not None and (requested_labels or due_date):
+                raw_task = await api.get_task(client, raw_task["id"])
             await api.create_task_relation(
                 client,
                 task_id=parent_task_id,
