@@ -244,9 +244,13 @@ async def get_projects_snapshot(
     client: httpx.AsyncClient,
     project_ids: set[int] | None = None,
     hydrate_tasks: bool = False,
+    normalize_task_descriptions: bool = True,
 ) -> list[Project]:
     project_views = await get_project_views(
-        client, project_ids=project_ids, hydrate_tasks=hydrate_tasks
+        client,
+        project_ids=project_ids,
+        hydrate_tasks=hydrate_tasks,
+        normalize_task_descriptions=normalize_task_descriptions,
     )
     return [project for project, _view_id in project_views]
 
@@ -255,6 +259,7 @@ async def get_project_views(
     client: httpx.AsyncClient,
     project_ids: set[int] | None = None,
     hydrate_tasks: bool = False,
+    normalize_task_descriptions: bool = True,
 ) -> list[tuple[Project, int]]:
     project_views = await get_project_views_raw(client, project_ids=project_ids)
 
@@ -263,7 +268,16 @@ async def get_project_views(
         buckets = raw_buckets
         if hydrate_tasks:
             buckets = await _hydrate_bucket_tasks(client, raw_buckets)
-        projects.append((build_project(raw_project, buckets), view_id))
+        projects.append(
+            (
+                build_project(
+                    raw_project,
+                    buckets,
+                    normalize_task_descriptions=normalize_task_descriptions,
+                ),
+                view_id,
+            )
+        )
 
     return projects
 

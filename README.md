@@ -54,9 +54,11 @@ pykja label create bug --color ff0000
 pykja task ls
 pykja task ls --title release --label bug --due-date 2026-04-20
 pykja task ls --fresh
+pykja task ls --raw-description
 pykja task ls -f
 pykja task ls -n
 pykja task get 42
+pykja task get 42 --raw-description
 
 pykja task create 2 "Ship PyPI release" --priority high
 pykja task create 2 "Fix login" --labels bug,feature
@@ -87,8 +89,10 @@ pykja task subtask rm 42 77
 - `pykja project ls -f` renders a compact project table.
 - `pykja task ls` returns flat JSON task data.
 - `pykja task ls --fresh` hydrates each task with full task metadata.
+- `pykja task ls --raw-description` returns raw task HTML descriptions without normalization.
 - `pykja task ls -n` returns nested `projects -> buckets -> tasks` JSON.
 - `pykja task ls -f` renders a compact task table.
+- `pykja task get --raw-description` returns raw task HTML description without normalization.
 - `pykja task create --labels` expects labels to already exist and adds them after task creation.
 - In kanban projects, `task create` defaults to first bucket when `--bucket` is omitted.
 - `task create --bucket` and `task move --bucket` accept either bucket ID or exact bucket title.

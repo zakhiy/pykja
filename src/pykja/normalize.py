@@ -93,15 +93,19 @@ def normalize_description(value: str | None) -> str:
     return normalized
 
 
-def build_task(raw_task: dict) -> Task:
+def build_task(raw_task: dict, *, normalize_html_description: bool = True) -> Task:
     task_id = raw_task["id"]
     if not isinstance(task_id, int):
         raise TypeError("Task id must be an int")
 
+    description = raw_task.get("description") or ""
+    if normalize_html_description:
+        description = normalize_description(description)
+
     return {
         "id": task_id,
         "title": raw_task.get("title", "Untitled"),
-        "description": normalize_description(raw_task.get("description")),
+        "description": description,
         "identifier": raw_task.get("identifier", ""),
         "priority": PRIORITY_LABELS.get(raw_task.get("priority", 0), ""),
         "labels": normalize_task_labels(raw_task.get("labels") or []),
@@ -116,9 +120,9 @@ def build_task(raw_task: dict) -> Task:
     }
 
 
-def build_bucket(raw_bucket: dict) -> Bucket:
+def build_bucket(raw_bucket: dict, *, normalize_html_description: bool = True) -> Bucket:
     tasks = [
-        build_task(raw_task)
+        build_task(raw_task, normalize_html_description=normalize_html_description)
         for raw_task in (raw_bucket.get("tasks") or [])
         if isinstance(raw_task, dict) and isinstance(raw_task.get("id"), int)
     ]
@@ -130,9 +134,16 @@ def build_bucket(raw_bucket: dict) -> Bucket:
     }
 
 
-def build_project(raw_project: dict, raw_buckets: list[dict]) -> Project:
+def build_project(
+    raw_project: dict,
+    raw_buckets: list[dict],
+    *,
+    normalize_task_descriptions: bool = True,
+) -> Project:
     buckets = [
-        build_bucket(raw_bucket)
+        build_bucket(
+            raw_bucket, normalize_html_description=normalize_task_descriptions
+        )
         for raw_bucket in raw_buckets
         if isinstance(raw_bucket, dict) and raw_bucket.get("id") is not None
     ]

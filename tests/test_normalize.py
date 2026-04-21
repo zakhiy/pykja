@@ -160,6 +160,13 @@ class TestDescriptionNormalization:
         task = build_task({"id": 1, "title": "Test", "description": HTML_DESCRIPTION})
         assert task["description"] == MARKDOWNISH_DESCRIPTION
 
+    def test_build_task_can_preserve_raw_html_description(self):
+        task = build_task(
+            {"id": 1, "title": "Test", "description": HTML_DESCRIPTION},
+            normalize_html_description=False,
+        )
+        assert task["description"] == HTML_DESCRIPTION
+
     def test_build_project_normalizes_html_description(self):
         project = build_project(
             {"id": 1, "title": "Test", "description": HTML_DESCRIPTION},

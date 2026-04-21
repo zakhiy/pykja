@@ -62,6 +62,10 @@ def _task(env: dict, task_id: int) -> dict:
     return json.loads(_run(["task", "get", str(task_id)], env).stdout)
 
 
+def _task_raw(env: dict, task_id: int) -> dict:
+    return json.loads(_run(["task", "get", str(task_id), "--raw-description"], env).stdout)
+
+
 def _subtasks(env: dict, task_id: int) -> list[dict]:
     return json.loads(_run(["task", "subtask", "ls", str(task_id)], env).stdout)
 
@@ -773,6 +777,36 @@ def test_ls_filters_use_fresh_metadata_for_api_injected_task(pykja_env):
 
     assert any(task["id"] == task_id for task in label_filtered)
     assert any(task["id"] == task_id for task in due_date_filtered)
+
+
+def test_ls_raw_description_preserves_html(pykja_env):
+    html_description = "<p>Raw <strong>HTML</strong> body</p><ul><li>One</li></ul>"
+    task_id = _api_create_task(pykja_env, "Raw Description Task")
+    _api_patch_task(pykja_env, task_id, {"description": html_description})
+
+    normalized = next(
+        task for task in _ls(pykja_env, "--fresh", "--title", "Raw Description") if task["id"] == task_id
+    )
+    raw = next(
+        task
+        for task in _ls(pykja_env, "--raw-description", "--title", "Raw Description")
+        if task["id"] == task_id
+    )
+
+    assert normalized["description"] == "Raw HTML body\n\n- One"
+    assert raw["description"] == html_description
+
+
+def test_task_get_raw_description_preserves_html(pykja_env):
+    html_description = "<p>Task <em>body</em></p><ul><li>Alpha</li></ul>"
+    task_id = _api_create_task(pykja_env, "Raw Get Description Task")
+    _api_patch_task(pykja_env, task_id, {"description": html_description})
+
+    normalized = _task(pykja_env, task_id)
+    raw = _task_raw(pykja_env, task_id)
+
+    assert normalized["description"] == "Task body\n\n- Alpha"
+    assert raw["description"] == html_description
 
 
 def test_subtask_create_adds_child_relation(pykja_env):

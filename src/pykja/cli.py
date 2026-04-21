@@ -383,7 +383,10 @@ async def _resolve_label_ids(client, labels: list[str]) -> list[int]:
 
 
 async def _load_projects(
-    project_ids: list[int] | None = None, *, hydrate_tasks: bool = False
+    project_ids: list[int] | None = None,
+    *,
+    hydrate_tasks: bool = False,
+    raw_description: bool = False,
 ) -> list[Project]:
     selected_project_ids = set(project_ids) if project_ids else None
     async with api.vikunja_client() as client:
@@ -391,6 +394,7 @@ async def _load_projects(
             client,
             project_ids=selected_project_ids,
             hydrate_tasks=hydrate_tasks,
+            normalize_task_descriptions=not raw_description,
         )
     return _visible_projects(_filter_projects(projects, project_ids))
 
@@ -432,7 +436,7 @@ async def _load_labels() -> list[dict]:
     ]
 
 
-async def _load_task(task_id: int) -> dict:
+async def _load_task(task_id: int, *, raw_description: bool = False) -> dict:
     async with api.vikunja_client() as client:
         raw_task = await api.get_task(client, task_id)
         task = build_task(raw_task)
@@ -446,7 +450,10 @@ async def _load_task(task_id: int) -> dict:
         result["project_color"] = ref["project"]["color"]
         result["bucket_id"] = ref["bucket"]["id"]
         result["bucket"] = ref["bucket"]["title"]
-    result["description"] = normalize_description(raw_task.get("description"))
+    if raw_description:
+        result["description"] = raw_task.get("description") or ""
+    else:
+        result["description"] = normalize_description(raw_task.get("description"))
     result["created"] = raw_task.get("created")
     result["updated"] = raw_task.get("updated")
     return result
@@ -589,9 +596,18 @@ def label_create(
 
 
 @task_app.command("get")
-def task_get(task_id: Annotated[int, typer.Argument(help="Task ID")]):
+def task_get(
+    task_id: Annotated[int, typer.Argument(help="Task ID")],
+    raw_description: Annotated[
+        bool,
+        typer.Option(
+            "--raw-description",
+            help="Return raw task description without HTML normalization",
+        ),
+    ] = False,
+):
     """Show a single task with project and bucket context."""
-    builtins.print(json.dumps(_run(_load_task(task_id))))
+    builtins.print(json.dumps(_run(_load_task(task_id, raw_description=raw_description))))
 
 
 @task_project_app.command("set")
@@ -677,6 +693,13 @@ def task_ls(
             help="Hydrate each task with full task details before listing",
         ),
     ] = False,
+    raw_description: Annotated[
+        bool,
+        typer.Option(
+            "--raw-description",
+            help="Return raw task descriptions without HTML normalization",
+        ),
+    ] = False,
     formatted: Annotated[
         bool, typer.Option("--formatted", "-f", help="Output formatted table")
     ] = False,
@@ -688,9 +711,15 @@ def task_ls(
     ] = False,
 ):
     """List tasks directly from Vikunja."""
-    hydrate_tasks = fresh or labels is not None or due_date is not None
+    hydrate_tasks = fresh or labels is not None or due_date is not None or raw_description
     projects_data = _filter_tasks(
-        _run(_load_projects(projects, hydrate_tasks=hydrate_tasks)),
+        _run(
+            _load_projects(
+                projects,
+                hydrate_tasks=hydrate_tasks,
+                raw_description=raw_description,
+            )
+        ),
         title=title,
         labels=labels,
         due_date=due_date,
