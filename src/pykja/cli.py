@@ -521,6 +521,18 @@ def project_create(
     )
 
 
+@project_app.command("rm")
+def project_rm(project_id: Annotated[int, typer.Argument(help="Project ID to delete")]):
+    """Delete a project permanently."""
+
+    async def _project_rm() -> None:
+        async with api.vikunja_client() as client:
+            await api.delete_project(client, project_id)
+
+    _run(_project_rm())
+    print(f"[green]✗[/green] Project [bold]{project_id}[/bold] deleted.")
+
+
 @project_bucket_app.command("create")
 def project_bucket_create(
     project_id: Annotated[int, typer.Argument(help="Project ID")],

@@ -97,6 +97,10 @@ async def create_project(client: httpx.AsyncClient, **fields) -> dict:
     return await _request(client, "PUT", "/projects", json=fields)
 
 
+async def delete_project(client: httpx.AsyncClient, project_id: int) -> dict:
+    return await _request(client, "DELETE", f"/projects/{project_id}")
+
+
 async def create_bucket(
     client: httpx.AsyncClient,
     *,

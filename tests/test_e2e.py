@@ -302,6 +302,24 @@ def test_project_create_adds_project(pykja_env):
     assert created["description"] == "Created from test"
 
 
+def test_project_rm_deletes_project(pykja_env):
+    create = _run(["project", "create", "Disposable Project"], pykja_env)
+    assert create.returncode == 0
+
+    projects = _projects(pykja_env)
+    created = next(
+        (project for project in projects if project["title"] == "Disposable Project"), None
+    )
+    assert created is not None
+
+    result = _run(["project", "rm", str(created["id"] )], pykja_env)
+    assert result.returncode == 0
+    assert "deleted" in result.stdout
+
+    projects = _projects(pykja_env)
+    assert not any(project["id"] == created["id"] for project in projects)
+
+
 def test_project_bucket_create_adds_bucket_to_board(pykja_env):
     result = _run(["project", "bucket", "create", "2", "In Review"], pykja_env)
     assert result.returncode == 0
