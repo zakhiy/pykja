@@ -799,11 +799,14 @@ def test_ls_filters_use_fresh_metadata_for_api_injected_task(pykja_env):
 
 def test_ls_raw_description_preserves_html(pykja_env):
     html_description = "<p>Raw <strong>HTML</strong> body</p><ul><li>One</li></ul>"
-    task_id = _api_create_task(pykja_env, "Raw Description Task")
-    _api_patch_task(pykja_env, task_id, {"description": html_description})
+    _run(["task", "create", "2", "Raw Description Task"], pykja_env)
+    task_id = next(
+        task["id"] for task in _ls(pykja_env) if task["title"] == "Raw Description Task"
+    )
+    _run(["task", "patch", str(task_id), f"description={html_description}"], pykja_env)
 
     normalized = next(
-        task for task in _ls(pykja_env, "--fresh", "--title", "Raw Description") if task["id"] == task_id
+        task for task in _ls(pykja_env, "--title", "Raw Description") if task["id"] == task_id
     )
     raw = next(
         task

@@ -131,3 +131,59 @@ def test_get_project_views_skips_task_hydration_by_default(monkeypatch):
     assert view_id == 10
     assert task["title"] == "Stale title"
     assert requests["/api/v1/tasks/101"] == 0
+
+
+def test_get_project_views_can_preserve_raw_descriptions_without_hydration(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+    requests = Counter()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests[request.url.path] += 1
+
+        if request.url.path == "/api/v1/projects":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 1,
+                        "title": "Project",
+                        "views": [{"id": 10, "view_kind": "kanban"}],
+                    }
+                ],
+            )
+
+        if request.url.path == "/api/v1/projects/1/views/10/tasks":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 11,
+                        "title": "Todo",
+                        "tasks": [
+                            {
+                                "id": 101,
+                                "title": "Task",
+                                "description": "<p>Raw <strong>HTML</strong></p>",
+                                "labels": [],
+                            }
+                        ],
+                    }
+                ],
+            )
+
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        project_views = asyncio.run(
+            get_project_views(client, normalize_task_descriptions=False)
+        )
+    finally:
+        asyncio.run(client.aclose())
+
+    project, _view_id = project_views[0]
+    task = project["buckets"][0]["tasks"][0]
+
+    assert task["description"] == "<p>Raw <strong>HTML</strong></p>"
+    assert requests["/api/v1/tasks/101"] == 0

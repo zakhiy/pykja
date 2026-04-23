@@ -723,7 +723,7 @@ def task_ls(
     ] = False,
 ):
     """List tasks directly from Vikunja."""
-    hydrate_tasks = fresh or labels is not None or due_date is not None or raw_description
+    hydrate_tasks = fresh or labels is not None or due_date is not None
     projects_data = _filter_tasks(
         _run(
             _load_projects(
