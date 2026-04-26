@@ -382,6 +382,15 @@ async def _resolve_label_ids(client, labels: list[str]) -> list[int]:
     return label_ids
 
 
+async def _patch_project_fields(client, project_id: int, fields: dict) -> dict:
+    current_project = await api.get_project(client, project_id)
+    if not current_project:
+        _die(f"Project {project_id} not found")
+
+    current_project.update(fields)
+    return await api.patch_project(client, project_id, current_project)
+
+
 async def _load_projects(
     project_ids: list[int] | None = None,
     *,
@@ -531,6 +540,30 @@ def project_rm(project_id: Annotated[int, typer.Argument(help="Project ID to del
 
     _run(_project_rm())
     print(f"[green]✗[/green] Project [bold]{project_id}[/bold] deleted.")
+
+
+def _set_project_archived(project_id: int, archived: bool) -> None:
+    async def _project_patch() -> None:
+        async with api.vikunja_client() as client:
+            await _patch_project_fields(client, project_id, {"is_archived": archived})
+
+    _run(_project_patch())
+    verb = "archived" if archived else "unarchived"
+    print(f"[green]✓[/green] Project [bold]{project_id}[/bold] {verb}.")
+
+
+@project_app.command("archive")
+def project_archive(project_id: Annotated[int, typer.Argument(help="Project ID to archive")]):
+    """Archive a project."""
+    _set_project_archived(project_id, True)
+
+
+@project_app.command("unarchive")
+def project_unarchive(
+    project_id: Annotated[int, typer.Argument(help="Project ID to unarchive")],
+):
+    """Unarchive a project."""
+    _set_project_archived(project_id, False)
 
 
 @project_bucket_app.command("create")

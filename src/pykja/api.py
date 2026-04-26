@@ -84,6 +84,11 @@ async def get_projects(client: httpx.AsyncClient) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+async def get_project(client: httpx.AsyncClient, project_id: int) -> dict:
+    data = await _get(client, f"/projects/{project_id}")
+    return data if isinstance(data, dict) else {}
+
+
 async def get_labels(client: httpx.AsyncClient) -> list[dict]:
     data = await _get(client, "/labels")
     return data if isinstance(data, list) else []
@@ -99,6 +104,10 @@ async def create_project(client: httpx.AsyncClient, **fields) -> dict:
 
 async def delete_project(client: httpx.AsyncClient, project_id: int) -> dict:
     return await _request(client, "DELETE", f"/projects/{project_id}")
+
+
+async def patch_project(client: httpx.AsyncClient, project_id: int, fields: dict) -> dict:
+    return await _request(client, "POST", f"/projects/{project_id}", json=fields)
 
 
 async def create_bucket(

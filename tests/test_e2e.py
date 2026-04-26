@@ -320,6 +320,34 @@ def test_project_rm_deletes_project(pykja_env):
     assert not any(project["id"] == created["id"] for project in projects)
 
 
+def test_project_archive_and_unarchive_toggle_is_archived(pykja_env):
+    create = _run(["project", "create", "Archive Toggle Project"], pykja_env)
+    assert create.returncode == 0
+
+    projects = _projects(pykja_env)
+    created = next(
+        (project for project in projects if project["title"] == "Archive Toggle Project"),
+        None,
+    )
+    assert created is not None
+    assert created["is_archived"] is False
+
+    archive = _run(["project", "archive", str(created["id"] )], pykja_env)
+    assert archive.returncode == 0
+    assert "archived" in archive.stdout
+
+    projects = _projects(pykja_env)
+    assert not any(project["id"] == created["id"] for project in projects)
+
+    unarchive = _run(["project", "unarchive", str(created["id"] )], pykja_env)
+    assert unarchive.returncode == 0
+    assert "unarchived" in unarchive.stdout
+
+    projects = _projects(pykja_env)
+    restored = next(project for project in projects if project["id"] == created["id"])
+    assert restored["is_archived"] is False
+
+
 def test_project_bucket_create_adds_bucket_to_board(pykja_env):
     result = _run(["project", "bucket", "create", "2", "In Review"], pykja_env)
     assert result.returncode == 0

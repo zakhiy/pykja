@@ -48,6 +48,8 @@ pykja project ls
 pykja project ls -f
 pykja project create "New Project" --description "Created from CLI"
 pykja project rm 12
+pykja project archive 12
+pykja project unarchive 12
 
 pykja label ls
 pykja label create bug --color ff0000
