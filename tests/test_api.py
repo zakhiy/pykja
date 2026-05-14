@@ -48,6 +48,12 @@ def test_get_project_views_hydrates_tasks_with_full_metadata(monkeypatch):
                 ],
             )
 
+        if request.url.path == "/api/v1/projects/1/tasks":
+            return httpx.Response(
+                200,
+                json=[{"id": 101, "title": "Fresh title", "done": False}],
+            )
+
         if request.url.path == "/api/v1/tasks/101":
             return httpx.Response(
                 200,
@@ -117,6 +123,12 @@ def test_get_project_views_skips_task_hydration_by_default(monkeypatch):
                 ],
             )
 
+        if request.url.path == "/api/v1/projects/1/tasks":
+            return httpx.Response(
+                200,
+                json=[{"id": 101, "title": "Stale title", "done": False}],
+            )
+
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -170,6 +182,12 @@ def test_get_project_views_can_preserve_raw_descriptions_without_hydration(monke
                         ],
                     }
                 ],
+            )
+
+        if request.url.path == "/api/v1/projects/1/tasks":
+            return httpx.Response(
+                200,
+                json=[{"id": 101, "title": "Task", "done": False}],
             )
 
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")

@@ -1,0 +1,82 @@
+import asyncio
+import json
+
+import httpx
+
+from pykja.cli import _patch_task_fields
+
+
+def test_patch_task_fields_uses_view_task_payload_for_done_updates(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+    captured: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/tasks/101" and request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": 101,
+                    "title": "Habit",
+                    "description": "",
+                    "due_date": "0001-01-01T00:00:00Z",
+                    "bucket_id": 0,
+                    "project_id": 1,
+                    "done": False,
+                    "priority": 0,
+                    "labels": [],
+                },
+            )
+
+        if request.url.path == "/api/v1/projects":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 1,
+                        "title": "Project",
+                        "views": [{"id": 10, "view_kind": "kanban"}],
+                    }
+                ],
+            )
+
+        if request.url.path == "/api/v1/projects/1/views/10/tasks":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 11,
+                        "title": "To Do",
+                        "tasks": [
+                            {
+                                "id": 101,
+                                "title": "Habit",
+                                "description": "Original description",
+                                "due_date": "2026-05-03T12:00:00Z",
+                                "done": False,
+                                "priority": 0,
+                                "labels": [],
+                            }
+                        ],
+                    }
+                ],
+            )
+
+        if request.url.path == "/api/v1/tasks/101" and request.method == "POST":
+            captured.update(json.loads(request.content.decode()))
+            return httpx.Response(200, json=captured)
+
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        asyncio.run(_patch_task_fields(client, 101, {"done": True}))
+    finally:
+        asyncio.run(client.aclose())
+
+    assert captured["description"] == "Original description"
+    assert captured["due_date"] == "2026-05-03T12:00:00Z"
+    assert captured["bucket_id"] == 11
+    assert captured["project_id"] == 1
+    assert captured["done"] is True

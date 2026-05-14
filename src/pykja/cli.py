@@ -231,6 +231,27 @@ def _find_task(projects: list[Project], task_id: int):
     return None
 
 
+async def _load_raw_task_patch_payload(client, task_id: int) -> dict:
+    current_task = await api.get_task(client, task_id)
+    project_id = current_task.get("project_id")
+    if not isinstance(project_id, int) or project_id <= 0:
+        return current_task
+
+    for raw_project, _view_id, raw_buckets in await api.get_project_views_raw(
+        client, project_ids={project_id}
+    ):
+        for raw_bucket in raw_buckets:
+            for raw_task in raw_bucket.get("tasks") or []:
+                if raw_task.get("id") != task_id:
+                    continue
+                payload = dict(raw_task)
+                payload["project_id"] = raw_project["id"]
+                payload["bucket_id"] = raw_bucket["id"]
+                return payload
+
+    return current_task
+
+
 def _get_next_bucket(project: Project, bucket_index: int) -> Bucket | None:
     buckets = project["buckets"]
     if not buckets or bucket_index < 0 or bucket_index >= len(buckets):
@@ -360,7 +381,7 @@ def _normalize_patch_fields(fields: dict) -> dict:
 
 
 async def _patch_task_fields(client, task_id: int, fields: dict) -> dict:
-    current_task = await api.get_task(client, task_id)
+    current_task = await _load_raw_task_patch_payload(client, task_id)
     if not current_task:
         _die(f"Task {task_id} not found")
 

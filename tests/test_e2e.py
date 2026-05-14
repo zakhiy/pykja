@@ -825,6 +825,33 @@ def test_ls_filters_use_fresh_metadata_for_api_injected_task(pykja_env):
     assert any(task["id"] == task_id for task in due_date_filtered)
 
 
+def test_ls_project_filters_keep_done_tasks_when_view_omits_them(pykja_env):
+    due_date = "2026-05-03T12:00:00Z"
+    project_id = pykja_env["TEST_PROJECT_ID"]
+    task_id = _api_create_task(pykja_env, "Done Filter Retention")
+    _api_patch_task(pykja_env, task_id, {"due_date": due_date})
+    _api_add_label(pykja_env, task_id, "bug")
+
+    _run(["task", "done", str(task_id)], pykja_env)
+
+    filtered = _ls(
+        pykja_env,
+        project_id,
+        "--label",
+        "bug",
+        "--due-date",
+        "2026-05-03",
+        "--fresh",
+    )
+    retained = next((task for task in filtered if task["id"] == task_id), None)
+
+    assert retained is not None
+    assert retained["done"] is True
+    assert retained["project_id"] == int(project_id)
+    assert retained["project"] == "Test E2E Project"
+    assert retained["bucket"] == "Done"
+
+
 def test_ls_raw_description_preserves_html(pykja_env):
     html_description = "<p>Raw <strong>HTML</strong> body</p><ul><li>One</li></ul>"
     _run(["task", "create", "2", "Raw Description Task"], pykja_env)
