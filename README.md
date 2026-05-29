@@ -100,6 +100,9 @@ pykja task subtask rm 42 77
 - In kanban projects, `task create` defaults to first bucket when `--bucket` is omitted.
 - `task create --bucket` and `task move --bucket` accept either bucket ID or exact bucket title.
 - After `task create` or `task move`, task is expected to appear in target bucket in `pykja task ls` and `pykja task ls -n`.
+- Mutation commands return structured JSON on stdout by default.
+- Mutation commands accept `--formatted` / `-f` for human-readable status output.
+- Logs are written to stderr and are separate from JSON stdout.
 
 Project fields:
 
@@ -114,6 +117,81 @@ Task fields:
 id, title, identifier, bucket_id, bucket,
 project_id, project, project_color,
 priority, labels, done, due_date, percent_done, related_tasks
+```
+
+Mutation responses use a stable envelope:
+
+```json
+{
+  "ok": true,
+  "mutation": "task.done",
+  "task": {
+    "id": 123,
+    "identifier": "PRJ-1",
+    "title": "Example",
+    "description": "...",
+    "done": true,
+    "priority": "high",
+    "labels": ["work"],
+    "due_date": "2026-05-28T12:00:00Z",
+    "percent_done": 1,
+    "related_tasks": {"subtask": []},
+    "created": "...",
+    "updated": "...",
+    "project_id": 40,
+    "bucket_id": 9,
+    "bucket": "Done",
+    "project": "Work",
+    "project_color": "..."
+  }
+}
+```
+
+Task mutations return the same normalized task fields as `task get` / `task ls`.
+
+Move, reorder, and delete mutations include affected bucket order:
+
+```json
+{
+  "ok": true,
+  "mutation": "task.move",
+  "task": {},
+  "affected_buckets": [
+    {
+      "project_id": 40,
+      "bucket_id": 9,
+      "title": "Done",
+      "task_ids": [123, 4, 5]
+    }
+  ]
+}
+```
+
+Task delete responses return the deleted task ID instead of a task object:
+
+```json
+{
+  "ok": true,
+  "mutation": "task.delete",
+  "deleted": {"task_id": 123},
+  "affected_buckets": []
+}
+```
+
+Subtask mutations include the parent relation state:
+
+```json
+{
+  "ok": true,
+  "mutation": "task.subtask.add",
+  "parent_id": 100,
+  "task": {},
+  "relations": {
+    "subtask": [
+      {"id": 123, "title": "Child", "done": false}
+    ]
+  }
+}
 ```
 
 ## Notes

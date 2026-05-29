@@ -3,7 +3,21 @@ import json
 
 import httpx
 
-from pykja.cli import _patch_task_fields
+from pykja.cli import _emit_mutation_result, _patch_task_fields
+
+
+def test_emit_mutation_result_defaults_to_json(capsys):
+    _emit_mutation_result({"id": 1, "created": True}, "created", formatted=False)
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"id": 1, "created": True}
+
+
+def test_emit_mutation_result_can_output_formatted_status(capsys):
+    _emit_mutation_result({"id": 1}, "created", formatted=True)
+
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "created"
 
 
 def test_patch_task_fields_uses_view_task_payload_for_done_updates(monkeypatch):

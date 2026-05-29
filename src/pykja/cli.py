@@ -35,11 +35,26 @@ task_app.add_typer(task_label_app, name="label")
 task_app.add_typer(task_subtask_app, name="subtask")
 
 POSITION_GAP = 65536.0
+MutationFormattedOption = Annotated[
+    bool,
+    typer.Option("--formatted", "-f", help="Output human-readable status"),
+]
 
 
 def _die(message: str) -> None:
     print(f"[bold red]Error:[/] {message}")
     raise typer.Exit(1)
+
+
+def _emit_mutation_result(payload: dict, message: str, formatted: bool) -> None:
+    if formatted:
+        print(message)
+    else:
+        builtins.print(json.dumps(payload))
+
+
+def _mutation_payload(mutation: str, **payload) -> dict:
+    return {"ok": True, "mutation": mutation, **payload}
 
 
 def _run(coro):
@@ -229,6 +244,67 @@ def _find_task(projects: list[Project], task_id: int):
                         "task": task,
                     }
     return None
+
+
+def _task_with_context(
+    raw_task: dict,
+    project_views: list[tuple[Project, int]],
+    *,
+    raw_description: bool = False,
+) -> dict:
+    task = build_task(raw_task, normalize_html_description=not raw_description)
+    ref = _find_task([project for project, _view_id in project_views], task["id"])
+    result = dict(task)
+    if ref is not None:
+        result["project_id"] = ref["project"]["id"]
+        result["project"] = ref["project"]["title"]
+        result["project_color"] = ref["project"]["color"]
+        result["bucket_id"] = ref["bucket"]["id"]
+        result["bucket"] = ref["bucket"]["title"]
+    return result
+
+
+async def _load_task_with_context(client, task_id: int) -> dict:
+    raw_task = await api.get_task(client, task_id)
+    project_views = await api.get_project_views(client)
+    return _task_with_context(raw_task, project_views)
+
+
+async def _affected_buckets(
+    client,
+    *,
+    project_ids: set[int],
+    bucket_ids: set[int],
+) -> list[dict]:
+    project_views = await api.get_project_views(client, project_ids=project_ids)
+    affected = []
+    for project, _view_id in project_views:
+        for bucket in project["buckets"]:
+            if bucket["id"] not in bucket_ids:
+                continue
+            affected.append(
+                {
+                    "project_id": project["id"],
+                    "bucket_id": bucket["id"],
+                    "title": bucket["title"],
+                    "task_ids": [task["id"] for task in bucket["tasks"]],
+                }
+            )
+    return affected
+
+
+async def _subtask_relations(client, parent_task_id: int) -> dict:
+    raw_task = await api.get_task(client, parent_task_id, expand=["subtasks"])
+    return {
+        "subtask": [
+            {
+                "id": task["id"],
+                "title": task["title"],
+                "done": task["done"],
+            }
+            for task in _normalize_related_tasks(raw_task, "subtask")
+        ]
+    }
 
 
 async def _load_raw_task_patch_payload(client, task_id: int) -> dict:
@@ -469,24 +545,12 @@ async def _load_labels() -> list[dict]:
 async def _load_task(task_id: int, *, raw_description: bool = False) -> dict:
     async with api.vikunja_client() as client:
         raw_task = await api.get_task(client, task_id)
-        task = build_task(raw_task)
         project_views = await api.get_project_views(client)
-
-    ref = _find_task([project for project, _view_id in project_views], task_id)
-    result = dict(task)
-    if ref is not None:
-        result["project_id"] = ref["project"]["id"]
-        result["project"] = ref["project"]["title"]
-        result["project_color"] = ref["project"]["color"]
-        result["bucket_id"] = ref["bucket"]["id"]
-        result["bucket"] = ref["bucket"]["title"]
-    if raw_description:
-        result["description"] = raw_task.get("description") or ""
-    else:
-        result["description"] = normalize_description(raw_task.get("description"))
-    result["created"] = raw_task.get("created")
-    result["updated"] = raw_task.get("updated")
-    return result
+    return _task_with_context(
+        raw_task,
+        project_views,
+        raw_description=raw_description,
+    )
 
 
 async def _load_subtasks(task_id: int) -> list[dict]:
@@ -528,6 +592,7 @@ def project_create(
     favorite: Annotated[
         bool, typer.Option("--favorite", help="Mark project as favorite")
     ] = False,
+    formatted: MutationFormattedOption = False,
 ):
     """Create a new project."""
 
@@ -546,13 +611,18 @@ def project_create(
             return await api.create_project(client, **payload)
 
     project = _run(_project_create())
-    print(
-        f"[green]+[/green] Created project [bold]{project.get('id')}[/bold]: {project.get('title')}"
+    _emit_mutation_result(
+        _mutation_payload("project.create", project=project),
+        f"[green]+[/green] Created project [bold]{project.get('id')}[/bold]: {project.get('title')}",
+        formatted,
     )
 
 
 @project_app.command("rm")
-def project_rm(project_id: Annotated[int, typer.Argument(help="Project ID to delete")]):
+def project_rm(
+    project_id: Annotated[int, typer.Argument(help="Project ID to delete")],
+    formatted: MutationFormattedOption = False,
+):
     """Delete a project permanently."""
 
     async def _project_rm() -> None:
@@ -560,31 +630,46 @@ def project_rm(project_id: Annotated[int, typer.Argument(help="Project ID to del
             await api.delete_project(client, project_id)
 
     _run(_project_rm())
-    print(f"[green]✗[/green] Project [bold]{project_id}[/bold] deleted.")
+    _emit_mutation_result(
+        _mutation_payload("project.delete", deleted={"project_id": project_id}),
+        f"[green]✗[/green] Project [bold]{project_id}[/bold] deleted.",
+        formatted,
+    )
 
 
-def _set_project_archived(project_id: int, archived: bool) -> None:
-    async def _project_patch() -> None:
+def _set_project_archived(project_id: int, archived: bool, formatted: bool) -> None:
+    async def _project_patch() -> dict:
         async with api.vikunja_client() as client:
-            await _patch_project_fields(client, project_id, {"is_archived": archived})
+            return await _patch_project_fields(client, project_id, {"is_archived": archived})
 
-    _run(_project_patch())
+    project = _run(_project_patch())
+    payload = dict(project) if isinstance(project, dict) else {"id": project_id}
+    payload["id"] = payload.get("id", project_id)
+    payload["is_archived"] = archived
     verb = "archived" if archived else "unarchived"
-    print(f"[green]✓[/green] Project [bold]{project_id}[/bold] {verb}.")
+    _emit_mutation_result(
+        _mutation_payload("project.archive" if archived else "project.unarchive", project=payload),
+        f"[green]✓[/green] Project [bold]{project_id}[/bold] {verb}.",
+        formatted,
+    )
 
 
 @project_app.command("archive")
-def project_archive(project_id: Annotated[int, typer.Argument(help="Project ID to archive")]):
+def project_archive(
+    project_id: Annotated[int, typer.Argument(help="Project ID to archive")],
+    formatted: MutationFormattedOption = False,
+):
     """Archive a project."""
-    _set_project_archived(project_id, True)
+    _set_project_archived(project_id, True, formatted)
 
 
 @project_app.command("unarchive")
 def project_unarchive(
     project_id: Annotated[int, typer.Argument(help="Project ID to unarchive")],
+    formatted: MutationFormattedOption = False,
 ):
     """Unarchive a project."""
-    _set_project_archived(project_id, False)
+    _set_project_archived(project_id, False, formatted)
 
 
 @project_bucket_app.command("create")
@@ -594,6 +679,7 @@ def project_bucket_create(
     position: Annotated[
         Optional[float], typer.Option("--position", "-p", help="Bucket position")
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Create a new bucket on a project's kanban board."""
 
@@ -627,8 +713,10 @@ def project_bucket_create(
             )
 
     bucket = _run(_project_bucket_create())
-    print(
-        f"[green]+[/green] Created bucket [bold]{bucket.get('id')}[/bold]: {bucket.get('title')}"
+    _emit_mutation_result(
+        _mutation_payload("project.bucket.create", bucket=bucket),
+        f"[green]+[/green] Created bucket [bold]{bucket.get('id')}[/bold]: {bucket.get('title')}",
+        formatted,
     )
 
 
@@ -644,6 +732,7 @@ def label_create(
     color: Annotated[
         Optional[str], typer.Option("--color", "-c", help="Hex color")
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Create a label."""
 
@@ -656,8 +745,10 @@ def label_create(
             return await api.create_label(client, **payload)
 
     label = _run(_label_create())
-    print(
-        f"[green]+[/green] Created label [bold]{label.get('id')}[/bold]: {label.get('title')}"
+    _emit_mutation_result(
+        _mutation_payload("label.create", label=label),
+        f"[green]+[/green] Created label [bold]{label.get('id')}[/bold]: {label.get('title')}",
+        formatted,
     )
 
 
@@ -683,6 +774,7 @@ def task_project_set(
     bucket_id: Annotated[
         Optional[str], typer.Option("--bucket", "-b", help="Destination bucket ID or title")
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Move a task to another project."""
 
@@ -716,14 +808,16 @@ def task_project_set(
                 {"project_id": project_id, "bucket_id": target_bucket_id},
             )
 
-            return {
-                "project_id": target_project["id"],
-                "project_title": target_project["title"],
-            }
+            return _mutation_payload(
+                "task.project.set",
+                task=await _load_task_with_context(client, task_id),
+            )
 
-    destination = _run(_task_project_set())
-    print(
-        f"[green]→[/green] Task [bold]{task_id}[/bold] moved to project [bold]{destination['project_title']}[/bold]."
+    result = _run(_task_project_set())
+    _emit_mutation_result(
+        result,
+        f"[green]→[/green] Task [bold]{task_id}[/bold] moved to project [bold]{result['task']['project']}[/bold].",
+        formatted,
     )
 
 
@@ -801,27 +895,49 @@ def task_ls(
 
 
 @task_app.command("done")
-def task_done(task_id: Annotated[int, typer.Argument(help="Task ID to mark done")]):
+def task_done(
+    task_id: Annotated[int, typer.Argument(help="Task ID to mark done")],
+    formatted: MutationFormattedOption = False,
+):
     """Mark a task as done."""
 
-    async def _done() -> None:
+    async def _done() -> dict:
         async with api.vikunja_client() as client:
             await _patch_task_fields(client, task_id, {"done": True})
+            return _mutation_payload(
+                "task.done",
+                task=await _load_task_with_context(client, task_id),
+            )
 
-    _run(_done())
-    print(f"[green]✓[/green] Task [bold]{task_id}[/bold] marked done.")
+    result = _run(_done())
+    _emit_mutation_result(
+        result,
+        f"[green]✓[/green] Task [bold]{task_id}[/bold] marked done.",
+        formatted,
+    )
 
 
 @task_app.command("reopen")
-def task_reopen(task_id: Annotated[int, typer.Argument(help="Task ID to reopen")]):
+def task_reopen(
+    task_id: Annotated[int, typer.Argument(help="Task ID to reopen")],
+    formatted: MutationFormattedOption = False,
+):
     """Mark a task as not done."""
 
-    async def _reopen() -> None:
+    async def _reopen() -> dict:
         async with api.vikunja_client() as client:
             await _patch_task_fields(client, task_id, {"done": False})
+            return _mutation_payload(
+                "task.reopen",
+                task=await _load_task_with_context(client, task_id),
+            )
 
-    _run(_reopen())
-    print(f"[green]↺[/green] Task [bold]{task_id}[/bold] reopened.")
+    result = _run(_reopen())
+    _emit_mutation_result(
+        result,
+        f"[green]↺[/green] Task [bold]{task_id}[/bold] reopened.",
+        formatted,
+    )
 
 
 @task_app.command("move")
@@ -838,19 +954,22 @@ def task_move(
         Optional[float],
         typer.Option("--position", "-p", help="Position within the project view"),
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Move a task to the next or a specific bucket."""
 
     if previous and bucket_id is not None:
         _die("Use either --bucket or --previous, not both")
 
-    async def _move() -> str:
+    async def _move() -> dict:
         async with api.vikunja_client() as client:
             project_views = await api.get_project_views(client)
             projects = [project for project, _view_id in project_views]
             ref = _find_task(projects, task_id)
             if ref is None:
                 _die(f"Task {task_id} not found")
+            source_project_id = ref["project"]["id"]
+            source_bucket_id = ref["bucket"]["id"]
             target_bucket = None
             if bucket_id is None:
                 bucket_resolver = _get_previous_bucket if previous else _get_next_bucket
@@ -875,7 +994,7 @@ def task_move(
                 _die(f"Project view for task {task_id} not found")
             await api.move_task_to_bucket(
                 client,
-                project_id=ref["project"]["id"],
+                project_id=source_project_id,
                 view_id=view_id,
                 bucket_id=target_bucket["id"],
                 task_id=task_id,
@@ -889,11 +1008,21 @@ def task_move(
                     position=position,
                 )
 
-            return target_bucket["title"]
+            return _mutation_payload(
+                "task.move",
+                task=await _load_task_with_context(client, task_id),
+                affected_buckets=await _affected_buckets(
+                    client,
+                    project_ids={source_project_id},
+                    bucket_ids={source_bucket_id, target_bucket["id"]},
+                ),
+            )
 
-    bucket = _run(_move())
-    print(
-        f"[green]→[/green] Task [bold]{task_id}[/bold] moved to [bold]{bucket}[/bold]."
+    result = _run(_move())
+    _emit_mutation_result(
+        result,
+        f"[green]→[/green] Task [bold]{task_id}[/bold] moved to [bold]{result['task']['bucket']}[/bold].",
+        formatted,
     )
 
 
@@ -912,6 +1041,7 @@ def task_order(
     bottom: Annotated[
         bool, typer.Option("--bottom", help="Move task to the bottom of its bucket")
     ] = False,
+    formatted: MutationFormattedOption = False,
 ):
     """Reorder a task within its current bucket."""
 
@@ -919,23 +1049,25 @@ def task_order(
     if sum(chosen) != 1:
         _die("Choose exactly one of --before, --after, --top, or --bottom")
 
-    async def _order() -> None:
+    async def _order() -> dict:
         async with api.vikunja_client() as client:
             project_views = await api.get_project_views_raw(client)
 
             source_bucket = None
+            source_project_id = None
             source_view_id = None
-            for _raw_project, view_id, raw_buckets in project_views:
+            for raw_project, view_id, raw_buckets in project_views:
                 for raw_bucket in raw_buckets:
                     sorted_tasks = _sorted_bucket_tasks(raw_bucket)
                     if any(task.get("id") == task_id for task in sorted_tasks):
                         source_bucket = {**raw_bucket, "tasks": sorted_tasks}
+                        source_project_id = raw_project["id"]
                         source_view_id = view_id
                         break
                 if source_bucket is not None:
                     break
 
-            if source_bucket is None or source_view_id is None:
+            if source_bucket is None or source_project_id is None or source_view_id is None:
                 _die(f"Task {task_id} not found")
 
             sorted_tasks = source_bucket["tasks"]
@@ -980,7 +1112,15 @@ def task_order(
 
             current_position = _task_position(sorted_tasks[source_index], source_index)
             if position == current_position:
-                return
+                return _mutation_payload(
+                    "task.order",
+                    task=await _load_task_with_context(client, task_id),
+                    affected_buckets=await _affected_buckets(
+                        client,
+                        project_ids={source_project_id},
+                        bucket_ids={source_bucket["id"]},
+                    ),
+                )
 
             await api.update_task_position(
                 client,
@@ -988,27 +1128,63 @@ def task_order(
                 view_id=source_view_id,
                 position=position,
             )
+            return _mutation_payload(
+                "task.order",
+                task=await _load_task_with_context(client, task_id),
+                affected_buckets=await _affected_buckets(
+                    client,
+                    project_ids={source_project_id},
+                    bucket_ids={source_bucket["id"]},
+                ),
+            )
 
-    _run(_order())
-    print(f"[green]⇅[/green] Task [bold]{task_id}[/bold] reordered.")
+    result = _run(_order())
+    _emit_mutation_result(
+        result,
+        f"[green]⇅[/green] Task [bold]{task_id}[/bold] reordered.",
+        formatted,
+    )
 
 
 @task_app.command("rm")
-def task_rm(task_id: Annotated[int, typer.Argument(help="Task ID to delete")]):
+def task_rm(
+    task_id: Annotated[int, typer.Argument(help="Task ID to delete")],
+    formatted: MutationFormattedOption = False,
+):
     """Delete a task permanently."""
 
-    async def _rm() -> None:
+    async def _rm() -> dict:
         async with api.vikunja_client() as client:
+            project_views = await api.get_project_views(client)
+            ref = _find_task([project for project, _view_id in project_views], task_id)
+            if ref is None:
+                _die(f"Task {task_id} not found")
+            project_id = ref["project"]["id"]
+            bucket_id = ref["bucket"]["id"]
             await api.delete_task(client, task_id)
+            return _mutation_payload(
+                "task.delete",
+                deleted={"task_id": task_id},
+                affected_buckets=await _affected_buckets(
+                    client,
+                    project_ids={project_id},
+                    bucket_ids={bucket_id},
+                ),
+            )
 
-    _run(_rm())
-    print(f"[green]✗[/green] Task [bold]{task_id}[/bold] deleted.")
+    result = _run(_rm())
+    _emit_mutation_result(
+        result,
+        f"[green]✗[/green] Task [bold]{task_id}[/bold] deleted.",
+        formatted,
+    )
 
 
 @task_app.command("patch")
 def task_patch(
     task_id: Annotated[int, typer.Argument(help="Task ID to patch")],
     fields: Annotated[list[str], typer.Argument(help="Fields as key=value pairs")],
+    formatted: MutationFormattedOption = False,
 ):
     """
     Patch task fields.
@@ -1022,20 +1198,31 @@ def task_patch(
     parsed = _parse_fields(fields)
     remote_fields = _normalize_patch_fields(parsed)
 
-    async def _patch() -> None:
+    async def _patch() -> dict:
         async with api.vikunja_client() as client:
             await _patch_task_fields(client, task_id, remote_fields)
+            return _mutation_payload(
+                "task.patch",
+                task=await _load_task_with_context(client, task_id),
+                patched=parsed,
+            )
 
-    _run(_patch())
-    print(f"[green]✓[/green] Task [bold]{task_id}[/bold] patched: {parsed}")
+    result = _run(_patch())
+    _emit_mutation_result(
+        result,
+        f"[green]✓[/green] Task [bold]{task_id}[/bold] patched: {parsed}",
+        formatted,
+    )
 
 
-def _task_label_command(task_id: int, action: str, label_name: str) -> None:
+def _task_label_command(
+    task_id: int, action: str, label_name: str, formatted: bool
+) -> None:
     if action not in ("add", "remove"):
         print("[red]Error:[/] action must be [bold]add[/bold] or [bold]remove[/bold]")
         raise typer.Exit(1)
 
-    async def _label() -> list[str]:
+    async def _label() -> dict:
         async with api.vikunja_client() as client:
             label_map = await api.get_label_map(client)
             ref = _find_task(await api.get_projects_snapshot(client), task_id)
@@ -1046,22 +1233,24 @@ def _task_label_command(task_id: int, action: str, label_name: str) -> None:
             if label_info is None:
                 _die("Unknown label.")
 
-            labels = list(ref["task"]["labels"])
             if action == "add":
                 await api.add_label(client, task_id, label_info["id"])
-                return list(dict.fromkeys([*labels, label_info["title"]]))
+                mutation = "task.label.add"
+            else:
+                await api.remove_label(client, task_id, label_info["id"])
+                mutation = "task.label.remove"
 
-            await api.remove_label(client, task_id, label_info["id"])
-            return [
-                existing
-                for existing in labels
-                if existing.lower() != label_name.lower()
-            ]
+            return _mutation_payload(
+                mutation,
+                task=await _load_task_with_context(client, task_id),
+            )
 
-    labels = _run(_label())
+    result = _run(_label())
     verb = "added to" if action == "add" else "removed from"
-    print(
-        f"[green]✓[/green] Label [bold]{label_name}[/bold] {verb} task [bold]{task_id}[/bold]. Labels: {labels}"
+    _emit_mutation_result(
+        result,
+        f"[green]✓[/green] Label [bold]{label_name}[/bold] {verb} task [bold]{task_id}[/bold]. Labels: {result['task']['labels']}",
+        formatted,
     )
 
 
@@ -1071,9 +1260,12 @@ def task_label_add(
     label_name: Annotated[
         str, typer.Argument(metavar="label", help="Label name (case-insensitive)")
     ],
+    formatted: MutationFormattedOption = False,
 ):
     """Add a label to a task."""
-    _task_label_command(task_id=task_id, action="add", label_name=label_name)
+    _task_label_command(
+        task_id=task_id, action="add", label_name=label_name, formatted=formatted
+    )
 
 
 @task_label_app.command("rm")
@@ -1082,9 +1274,12 @@ def task_label_rm(
     label_name: Annotated[
         str, typer.Argument(metavar="label", help="Label name (case-insensitive)")
     ],
+    formatted: MutationFormattedOption = False,
 ):
     """Remove a label from a task."""
-    _task_label_command(task_id=task_id, action="remove", label_name=label_name)
+    _task_label_command(
+        task_id=task_id, action="remove", label_name=label_name, formatted=formatted
+    )
 
 
 @task_app.command("create")
@@ -1105,10 +1300,11 @@ def task_create(
     due_date: Annotated[
         Optional[str], typer.Option("--due-date", "-d", help="Due date (ISO format)")
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Create a new task."""
 
-    async def _create() -> Task:
+    async def _create() -> dict:
         async with api.vikunja_client() as client:
             target_bucket_id = bucket_id
             if target_bucket_id is None:
@@ -1159,11 +1355,16 @@ def task_create(
                 await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
             if raw_task.get("id") is not None and (requested_labels or due_date):
                 raw_task = await api.get_task(client, raw_task["id"])
-            return build_task(raw_task)
+            return _mutation_payload(
+                "task.create",
+                task=await _load_task_with_context(client, raw_task["id"]),
+            )
 
-    task = _run(_create())
-    print(
-        f"[green]+[/green] Created task [bold]{task.get('id')}[/bold]: {task.get('title')}"
+    result = _run(_create())
+    _emit_mutation_result(
+        result,
+        f"[green]+[/green] Created task [bold]{result['task'].get('id')}[/bold]: {result['task'].get('title')}",
+        formatted,
     )
 
 
@@ -1181,10 +1382,11 @@ def task_subtask_create(
     due_date: Annotated[
         Optional[str], typer.Option("--due-date", "-d", help="Due date (ISO format)")
     ] = None,
+    formatted: MutationFormattedOption = False,
 ):
     """Create a new subtask under an existing task."""
 
-    async def _create_subtask() -> Task:
+    async def _create_subtask() -> dict:
         async with api.vikunja_client() as client:
             project_views = await api.get_project_views(client)
             ref = _find_task(
@@ -1227,11 +1429,18 @@ def task_subtask_create(
                 other_task_id=raw_task["id"],
                 relation_kind="subtask",
             )
-            return build_task(raw_task)
+            return _mutation_payload(
+                "task.subtask.create",
+                parent_id=parent_task_id,
+                task=await _load_task_with_context(client, raw_task["id"]),
+                relations=await _subtask_relations(client, parent_task_id),
+            )
 
-    task = _run(_create_subtask())
-    print(
-        f"[green]+[/green] Created subtask [bold]{task['id']}[/bold]: {task['title']}"
+    result = _run(_create_subtask())
+    _emit_mutation_result(
+        result,
+        f"[green]+[/green] Created subtask [bold]{result['task']['id']}[/bold]: {result['task']['title']}",
+        formatted,
     )
 
 
@@ -1239,10 +1448,11 @@ def task_subtask_create(
 def task_subtask_add(
     parent_task_id: Annotated[int, typer.Argument(help="Parent task ID")],
     task_id: Annotated[int, typer.Argument(help="Existing child task ID")],
+    formatted: MutationFormattedOption = False,
 ):
     """Link an existing task as a subtask."""
 
-    async def _subtask_add() -> None:
+    async def _subtask_add() -> dict:
         async with api.vikunja_client() as client:
             await api.create_task_relation(
                 client,
@@ -1250,10 +1460,18 @@ def task_subtask_add(
                 other_task_id=task_id,
                 relation_kind="subtask",
             )
+            return _mutation_payload(
+                "task.subtask.add",
+                parent_id=parent_task_id,
+                task=await _load_task_with_context(client, task_id),
+                relations=await _subtask_relations(client, parent_task_id),
+            )
 
-    _run(_subtask_add())
-    print(
-        f"[green]↳[/green] Task [bold]{task_id}[/bold] linked under [bold]{parent_task_id}[/bold]."
+    result = _run(_subtask_add())
+    _emit_mutation_result(
+        result,
+        f"[green]↳[/green] Task [bold]{task_id}[/bold] linked under [bold]{parent_task_id}[/bold].",
+        formatted,
     )
 
 
@@ -1261,10 +1479,11 @@ def task_subtask_add(
 def task_subtask_rm(
     parent_task_id: Annotated[int, typer.Argument(help="Parent task ID")],
     task_id: Annotated[int, typer.Argument(help="Child task ID")],
+    formatted: MutationFormattedOption = False,
 ):
     """Remove a subtask relation."""
 
-    async def _subtask_rm() -> None:
+    async def _subtask_rm() -> dict:
         async with api.vikunja_client() as client:
             await api.delete_task_relation(
                 client,
@@ -1272,8 +1491,16 @@ def task_subtask_rm(
                 other_task_id=task_id,
                 relation_kind="subtask",
             )
+            return _mutation_payload(
+                "task.subtask.remove",
+                parent_id=parent_task_id,
+                task=await _load_task_with_context(client, task_id),
+                relations=await _subtask_relations(client, parent_task_id),
+            )
 
-    _run(_subtask_rm())
-    print(
-        f"[green]−[/green] Subtask [bold]{task_id}[/bold] unlinked from [bold]{parent_task_id}[/bold]."
+    result = _run(_subtask_rm())
+    _emit_mutation_result(
+        result,
+        f"[green]−[/green] Subtask [bold]{task_id}[/bold] unlinked from [bold]{parent_task_id}[/bold].",
+        formatted,
     )
