@@ -1,6 +1,6 @@
 import pytest
 
-from pykja.config import ConfigError, require_token, require_url
+from pykja.config import ConfigError, request_timeout, require_token, require_url
 
 
 def test_require_token_raises_config_error_when_missing(monkeypatch):
@@ -15,3 +15,16 @@ def test_require_url_raises_config_error_when_missing(monkeypatch):
 
     with pytest.raises(ConfigError, match="VIKUNJA_URL is unset"):
         require_url()
+
+
+def test_request_timeout_defaults_to_30_seconds(monkeypatch):
+    monkeypatch.delenv("PYKJA_TIMEOUT", raising=False)
+
+    assert request_timeout() == 30
+
+
+def test_request_timeout_rejects_invalid_values(monkeypatch):
+    monkeypatch.setenv("PYKJA_TIMEOUT", "nope")
+
+    with pytest.raises(ConfigError, match="PYKJA_TIMEOUT must be a number"):
+        request_timeout()

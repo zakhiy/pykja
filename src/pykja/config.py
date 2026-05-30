@@ -35,3 +35,14 @@ def require_url() -> str:
         log.error("config_missing_url", env_var="VIKUNJA_URL")
         raise ConfigError("VIKUNJA_URL is unset.")
     return base
+
+
+def request_timeout() -> float:
+    raw = os.getenv("PYKJA_TIMEOUT", "30")
+    try:
+        timeout = float(raw)
+    except ValueError as err:
+        raise ConfigError("PYKJA_TIMEOUT must be a number of seconds.") from err
+    if timeout <= 0:
+        raise ConfigError("PYKJA_TIMEOUT must be positive.")
+    return timeout

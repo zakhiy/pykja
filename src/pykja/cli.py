@@ -1184,6 +1184,10 @@ def task_rm(
 def task_patch(
     task_id: Annotated[int, typer.Argument(help="Task ID to patch")],
     fields: Annotated[list[str], typer.Argument(help="Fields as key=value pairs")],
+    no_context: Annotated[
+        bool,
+        typer.Option("--no-context", help="Skip task context refresh after mutation"),
+    ] = False,
     formatted: MutationFormattedOption = False,
 ):
     """
@@ -1201,6 +1205,12 @@ def task_patch(
     async def _patch() -> dict:
         async with api.vikunja_client() as client:
             await _patch_task_fields(client, task_id, remote_fields)
+            if no_context:
+                return _mutation_payload(
+                    "task.patch",
+                    task={"id": task_id},
+                    patched=parsed,
+                )
             return _mutation_payload(
                 "task.patch",
                 task=await _load_task_with_context(client, task_id),
@@ -1300,6 +1310,10 @@ def task_create(
     due_date: Annotated[
         Optional[str], typer.Option("--due-date", "-d", help="Due date (ISO format)")
     ] = None,
+    no_context: Annotated[
+        bool,
+        typer.Option("--no-context", help="Skip task context refresh after mutation"),
+    ] = False,
     formatted: MutationFormattedOption = False,
 ):
     """Create a new task."""
@@ -1317,6 +1331,8 @@ def task_create(
                 if not project["buckets"]:
                     _die("Project has no buckets")
                 target_bucket_id = project["buckets"][0]["id"]
+            elif target_bucket_id.isdigit():
+                target_bucket_id = int(target_bucket_id)
             else:
                 projects = await api.get_projects_snapshot(client)
                 project = next((item for item in projects if item["id"] == project_id), None)
@@ -1351,10 +1367,12 @@ def task_create(
             if requested_labels and raw_task.get("id") is not None:
                 for label_id in label_ids:
                     await api.add_label(client, raw_task["id"], label_id)
-            if due_date and raw_task.get("id") is not None:
+            if due_date and raw_task.get("id") is not None and not no_context:
                 await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
-            if raw_task.get("id") is not None and (requested_labels or due_date):
+            if raw_task.get("id") is not None and (requested_labels or due_date) and not no_context:
                 raw_task = await api.get_task(client, raw_task["id"])
+            if no_context:
+                return _mutation_payload("task.create", task=build_task(raw_task))
             return _mutation_payload(
                 "task.create",
                 task=await _load_task_with_context(client, raw_task["id"]),

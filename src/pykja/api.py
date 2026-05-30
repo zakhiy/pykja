@@ -4,7 +4,7 @@ import time
 
 import httpx
 
-from .config import require_token, require_url
+from .config import request_timeout, require_token, require_url
 from .logger import get_logger
 from .models import LabelInfo, Project
 from .normalize import build_project, get_kanban_view_id, normalize_labels
@@ -18,7 +18,7 @@ async def vikunja_client():
     async with httpx.AsyncClient(
         headers={"Authorization": f"Bearer {require_token()}"},
         limits=httpx.Limits(max_connections=20),
-        timeout=10.0,
+        timeout=request_timeout(),
     ) as client:
         yield client
 
@@ -79,9 +79,19 @@ async def _get(client: httpx.AsyncClient, path: str):
     return await _request(client, "GET", path)
 
 
-async def get_projects(client: httpx.AsyncClient) -> list[dict]:
+async def get_projects(client: httpx.AsyncClient, include_archived: bool = True) -> list[dict]:
     data = await _get(client, "/projects")
-    return data if isinstance(data, list) else []
+    projects = data if isinstance(data, list) else []
+    if not include_archived:
+        return projects
+
+    archived_data = await _request(client, "GET", "/projects", params={"is_archived": "true"})
+    archived_projects = archived_data if isinstance(archived_data, list) else []
+    merged: dict[int, dict] = {}
+    for project in [*projects, *archived_projects]:
+        if isinstance(project, dict) and isinstance(project.get("id"), int):
+            merged[project["id"]] = project
+    return list(merged.values())
 
 
 async def get_project(client: httpx.AsyncClient, project_id: int) -> dict:
@@ -90,8 +100,18 @@ async def get_project(client: httpx.AsyncClient, project_id: int) -> dict:
 
 
 async def get_labels(client: httpx.AsyncClient) -> list[dict]:
-    data = await _get(client, "/labels")
-    return data if isinstance(data, list) else []
+    labels: list[dict] = []
+    page = 1
+    while True:
+        data = await _request(client, "GET", "/labels", params={"page": page, "per_page": 100})
+        batch = data if isinstance(data, list) else []
+        if not batch:
+            break
+        labels.extend(batch)
+        page += 1
+        if page > 100:
+            break
+    return labels
 
 
 async def create_label(client: httpx.AsyncClient, **fields) -> dict:
@@ -307,12 +327,20 @@ async def _hydrate_bucket_tasks(
     if not task_ids:
         return raw_buckets
 
-    hydrated_tasks = await asyncio.gather(*[get_task(client, task_id) for task_id in task_ids])
+    hydrated_tasks = await asyncio.gather(
+        *[get_task(client, task_id) for task_id in task_ids],
+        return_exceptions=True,
+    )
     hydrated_by_id = {
         task["id"]: task
         for task in hydrated_tasks
         if isinstance(task, dict) and isinstance(task.get("id"), int)
     }
+    failed_task_ids: set[int] = set()
+    for task_id, task in zip(task_ids, hydrated_tasks):
+        if isinstance(task, Exception):
+            failed_task_ids.add(task_id)
+            log.warning("task_hydration_skipped", task_id=task_id, error=str(task))
 
     return [
         {
@@ -321,6 +349,7 @@ async def _hydrate_bucket_tasks(
                 hydrated_by_id.get(raw_task["id"], raw_task)
                 for raw_task in raw_bucket.get("tasks") or []
                 if isinstance(raw_task, dict) and isinstance(raw_task.get("id"), int)
+                and raw_task["id"] not in failed_task_ids
             ],
         }
         for raw_bucket in raw_buckets
@@ -332,11 +361,20 @@ async def get_project_views_raw(
     client: httpx.AsyncClient,
     project_ids: set[int] | None = None,
 ) -> list[tuple[dict, int, list[dict]]]:
-    raw_projects = await get_projects(client)
+    if project_ids is None:
+        raw_projects = await get_projects(client)
+    else:
+        raw_projects = await asyncio.gather(
+            *[get_project(client, project_id) for project_id in project_ids],
+            return_exceptions=True,
+        )
     log.debug("projects_snapshot_fetched", raw_project_count=len(raw_projects))
 
     selected_projects: list[tuple[dict, int]] = []
     for raw_project in raw_projects:
+        if isinstance(raw_project, Exception):
+            log.warning("project_skipped", error=str(raw_project))
+            continue
         if not (
             isinstance(raw_project, dict)
             and isinstance(raw_project.get("id"), int)
@@ -357,15 +395,22 @@ async def get_project_views_raw(
         *[
             get_view_tasks_raw(client, raw_project["id"], view_id)
             for raw_project, view_id in selected_projects
-        ]
+        ],
+        return_exceptions=True,
     )
 
-    return [
-        (raw_project, view_id, raw_buckets)
-        for (raw_project, view_id), raw_buckets in zip(
-            selected_projects, bucket_payloads
-        )
-    ]
+    project_views: list[tuple[dict, int, list[dict]]] = []
+    for (raw_project, view_id), raw_buckets in zip(selected_projects, bucket_payloads):
+        if isinstance(raw_buckets, Exception):
+            log.warning(
+                "project_view_tasks_skipped",
+                project_id=raw_project["id"],
+                view_id=view_id,
+                error=str(raw_buckets),
+            )
+            continue
+        project_views.append((raw_project, view_id, raw_buckets))
+    return project_views
 
 
 async def get_label_map(client: httpx.AsyncClient) -> dict[str, LabelInfo]:

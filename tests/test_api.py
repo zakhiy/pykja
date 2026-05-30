@@ -3,7 +3,7 @@ from collections import Counter
 
 import httpx
 
-from pykja.api import _request, get_project_views
+from pykja.api import _request, get_labels, get_project_views, get_projects
 
 
 def test_request_returns_empty_dict_for_empty_success_body():
@@ -17,6 +17,52 @@ def test_request_returns_empty_dict_for_empty_success_body():
         asyncio.run(client.aclose())
 
     assert result == {}
+
+
+def test_get_projects_merges_archived_projects(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/v1/projects":
+            raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+        if request.url.params.get("is_archived") == "true":
+            return httpx.Response(200, json=[{"id": 2, "title": "Old", "is_archived": True}])
+        return httpx.Response(200, json=[{"id": 1, "title": "Current", "is_archived": False}])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        projects = asyncio.run(get_projects(client))
+    finally:
+        asyncio.run(client.aclose())
+
+    assert {project["id"] for project in projects} == {1, 2}
+
+
+def test_get_labels_fetches_all_pages(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+    pages: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/v1/labels":
+            raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+        page = request.url.params.get("page")
+        pages.append(page)
+        if page == "1":
+            return httpx.Response(200, json=[{"id": i, "title": f"label-{i}"} for i in range(100)])
+        if page == "2":
+            return httpx.Response(200, json=[{"id": 101, "title": "career"}])
+        return httpx.Response(200, json=[])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        labels = asyncio.run(get_labels(client))
+    finally:
+        asyncio.run(client.aclose())
+
+    assert pages == ["1", "2", "3"]
+    assert labels[-1]["title"] == "career"
 
 
 def test_get_project_views_hydrates_tasks_with_full_metadata(monkeypatch):
@@ -89,6 +135,31 @@ def test_get_project_views_hydrates_tasks_with_full_metadata(monkeypatch):
     assert task["due_date"] == "2026-05-01T12:00:00Z"
     assert task["created"] == "2026-05-01T10:00:00Z"
     assert task["updated"] == "2026-05-01T11:00:00Z"
+
+
+def test_get_project_views_skips_tasks_that_fail_hydration(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/projects":
+            return httpx.Response(200, json=[{"id": 1, "title": "Project", "views": [{"id": 10, "view_kind": "kanban"}]}])
+        if request.url.path == "/api/v1/projects/1/views/10/tasks":
+            return httpx.Response(200, json=[{"id": 11, "title": "Todo", "tasks": [{"id": 101, "title": "Good", "labels": []}, {"id": 102, "title": "Bad", "labels": []}]}])
+        if request.url.path == "/api/v1/tasks/101":
+            return httpx.Response(200, json={"id": 101, "title": "Good", "done": False, "labels": []})
+        if request.url.path == "/api/v1/tasks/102":
+            return httpx.Response(504, json={"message": "timeout"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        project_views = asyncio.run(get_project_views(client, hydrate_tasks=True))
+    finally:
+        asyncio.run(client.aclose())
+
+    project, _view_id = project_views[0]
+    assert [task["id"] for task in project["buckets"][0]["tasks"]] == [101]
 
 
 def test_get_project_views_skips_task_hydration_by_default(monkeypatch):
@@ -205,3 +276,31 @@ def test_get_project_views_can_preserve_raw_descriptions_without_hydration(monke
 
     assert task["description"] == "<p>Raw <strong>HTML</strong></p>"
     assert requests["/api/v1/tasks/101"] == 0
+
+
+def test_get_project_views_skips_projects_with_failing_task_views(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/projects":
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": 1, "title": "Good", "views": [{"id": 10, "view_kind": "kanban"}]},
+                    {"id": 2, "title": "Bad", "views": [{"id": 20, "view_kind": "kanban"}]},
+                ],
+            )
+        if request.url.path == "/api/v1/projects/1/views/10/tasks":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/api/v1/projects/2/views/20/tasks":
+            return httpx.Response(504, json={"message": "timeout"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        project_views = asyncio.run(get_project_views(client))
+    finally:
+        asyncio.run(client.aclose())
+
+    assert [project["title"] for project, _view_id in project_views] == ["Good"]

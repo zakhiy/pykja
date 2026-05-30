@@ -377,7 +377,8 @@ def test_project_archive_and_unarchive_toggle_is_archived(pykja_env):
     assert output["project"]["is_archived"] is True
 
     projects = _projects(pykja_env)
-    assert not any(project["id"] == created["id"] for project in projects)
+    archived = next(project for project in projects if project["id"] == created["id"])
+    assert archived["is_archived"] is True
 
     unarchive = _run(["project", "unarchive", str(created["id"] )], pykja_env)
     assert unarchive.returncode == 0

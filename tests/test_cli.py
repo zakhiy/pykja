@@ -2,7 +2,9 @@ import asyncio
 import json
 
 import httpx
+import pytest
 
+import pykja.cli as cli
 from pykja.cli import _emit_mutation_result, _patch_task_fields
 
 
@@ -43,16 +45,14 @@ def test_patch_task_fields_uses_view_task_payload_for_done_updates(monkeypatch):
                 },
             )
 
-        if request.url.path == "/api/v1/projects":
+        if request.url.path == "/api/v1/projects/1":
             return httpx.Response(
                 200,
-                json=[
-                    {
-                        "id": 1,
-                        "title": "Project",
-                        "views": [{"id": 10, "view_kind": "kanban"}],
-                    }
-                ],
+                json={
+                    "id": 1,
+                    "title": "Project",
+                    "views": [{"id": 10, "view_kind": "kanban"}],
+                },
             )
 
         if request.url.path == "/api/v1/projects/1/views/10/tasks":
@@ -94,3 +94,30 @@ def test_patch_task_fields_uses_view_task_payload_for_done_updates(monkeypatch):
     assert captured["bucket_id"] == 11
     assert captured["project_id"] == 1
     assert captured["done"] is True
+
+
+def test_task_create_no_context_skips_post_create_reads(monkeypatch, capsys):
+    due_date = "2026-05-30T21:00:00Z"
+
+    class FakeClient:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *args):
+            return None
+
+    async def fake_create_task(client, project_id, title, bucket_id=None, **payload):
+        return {"id": 101, "title": title, "due_date": payload.get("due_date"), "labels": []}
+
+    async def fail(*args, **kwargs):
+        pytest.fail("no-context create should not fetch or patch after create")
+
+    monkeypatch.setattr(cli.api, "vikunja_client", lambda: FakeClient())
+    monkeypatch.setattr(cli.api, "create_task", fake_create_task)
+    monkeypatch.setattr(cli.api, "get_task", fail)
+    monkeypatch.setattr(cli, "_patch_task_fields", fail)
+
+    cli.task_create(1, "Task", bucket_id="12", due_date=due_date, no_context=True)
+
+    output = json.loads(capsys.readouterr().out)
+    assert output["task"]["due_date"] == due_date
