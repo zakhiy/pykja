@@ -121,3 +121,87 @@ def test_task_create_no_context_skips_post_create_reads(monkeypatch, capsys):
 
     output = json.loads(capsys.readouterr().out)
     assert output["task"]["due_date"] == due_date
+
+
+def test_task_ls_filters_without_implicit_hydration(monkeypatch, capsys):
+    captured: dict = {}
+
+    async def fake_load_projects(
+        project_ids=None,
+        *,
+        hydrate_tasks: bool = False,
+        raw_description: bool = False,
+    ):
+        captured["project_ids"] = project_ids
+        captured["hydrate_tasks"] = hydrate_tasks
+        captured["raw_description"] = raw_description
+        return [
+            {
+                "id": 1,
+                "title": "Habits",
+                "color": "",
+                "identifier": "",
+                "description": "",
+                "created": "",
+                "updated": "",
+                "is_archived": False,
+                "is_favorite": False,
+                "parent_project_id": 0,
+                "position": 0,
+                "buckets": [
+                    {
+                        "id": 10,
+                        "title": "To-Do",
+                        "tasks": [
+                            {
+                                "id": 101,
+                                "title": "Walk",
+                                "description": "id: walk\nkind: build",
+                                "labels": ["habit"],
+                                "due_date": "2026-06-27T08:00:00Z",
+                                "done": False,
+                                "priority": "",
+                            },
+                            {
+                                "id": 102,
+                                "title": "Other",
+                                "description": "",
+                                "labels": ["work"],
+                                "due_date": "2026-06-27T09:00:00Z",
+                                "done": False,
+                                "priority": "",
+                            },
+                        ],
+                    }
+                ],
+            }
+        ]
+
+    monkeypatch.setattr(cli, "_load_projects", fake_load_projects)
+
+    cli.task_ls(labels=["habit"], due_date="2026-06-27", raw_description=True)
+
+    output = json.loads(capsys.readouterr().out)
+    assert [task["id"] for task in output] == [101]
+    assert captured["hydrate_tasks"] is False
+    assert captured["raw_description"] is True
+
+
+def test_task_ls_fresh_explicitly_hydrates(monkeypatch, capsys):
+    captured: dict = {}
+
+    async def fake_load_projects(
+        project_ids=None,
+        *,
+        hydrate_tasks: bool = False,
+        raw_description: bool = False,
+    ):
+        captured["hydrate_tasks"] = hydrate_tasks
+        return []
+
+    monkeypatch.setattr(cli, "_load_projects", fake_load_projects)
+
+    cli.task_ls(labels=["habit"], fresh=True)
+
+    assert json.loads(capsys.readouterr().out) == []
+    assert captured["hydrate_tasks"] is True
