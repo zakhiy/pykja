@@ -22,6 +22,45 @@ def test_emit_mutation_result_can_output_formatted_status(capsys):
     assert captured.out.strip() == "created"
 
 
+def test_project_ls_defaults_to_formatted_active_projects(monkeypatch):
+    captured: dict = {}
+    projects = [{"id": 1, "title": "Current"}]
+
+    async def fake_load_project_catalog(project_ids=None, *, include_archived=False):
+        captured["project_ids"] = project_ids
+        captured["include_archived"] = include_archived
+        return projects
+
+    monkeypatch.setattr(cli, "_load_project_catalog", fake_load_project_catalog)
+    monkeypatch.setattr(
+        cli, "render_projects", lambda value: captured.update(rendered=value)
+    )
+
+    cli.project_ls()
+
+    assert captured == {
+        "project_ids": None,
+        "include_archived": False,
+        "rendered": projects,
+    }
+
+
+def test_project_ls_json_can_include_archived_projects(monkeypatch, capsys):
+    captured: dict = {}
+    projects = [{"id": 2, "title": "Old", "is_archived": True}]
+
+    async def fake_load_project_catalog(project_ids=None, *, include_archived=False):
+        captured["include_archived"] = include_archived
+        return projects
+
+    monkeypatch.setattr(cli, "_load_project_catalog", fake_load_project_catalog)
+
+    cli.project_ls(archived=True, json_output=True)
+
+    assert captured["include_archived"] is True
+    assert json.loads(capsys.readouterr().out) == projects
+
+
 def test_patch_task_fields_uses_view_task_payload_for_done_updates(monkeypatch):
     monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
     monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")

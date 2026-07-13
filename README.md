@@ -45,7 +45,8 @@ Common commands:
 
 ```bash
 pykja project ls
-pykja project ls -f
+pykja project ls --json
+pykja project ls --archived
 pykja project create "New Project" --description "Created from CLI"
 pykja project rm 12
 pykja project archive 12
@@ -88,8 +89,9 @@ pykja task subtask rm 42 77
 
 ## Output
 
-- `pykja project ls` returns JSON project metadata only.
-- `pykja project ls -f` renders a compact project table.
+- `pykja project ls` renders a compact table of active projects.
+- `pykja project ls --archived` includes archived projects.
+- `pykja project ls --json` returns project metadata as JSON.
 - `pykja task ls` returns flat JSON task data.
 - `pykja task ls --fresh` hydrates each task with full task metadata.
 - `pykja task ls --raw-description` returns raw task HTML descriptions without normalization.
@@ -197,6 +199,7 @@ Subtask mutations include the parent relation state:
 ## Notes
 
 - `pykja project ls` is metadata-only and makes a single `GET /projects` request.
+- `pykja project ls --archived` makes an additional request for archived projects.
 - Task and bucket commands expect the target project to have a kanban view and buckets.
 - Parent project information is exposed as `parent_project_id`.
 - HTML descriptions returned by Vikunja are normalized to plain text for CLI output.

@@ -82,7 +82,7 @@ def _ls_nested(env: dict) -> dict:
 
 
 def _projects(env: dict) -> list[dict]:
-    return json.loads(_run(["project", "ls"], env).stdout)
+    return json.loads(_run(["project", "ls", "--json"], env).stdout)
 
 
 def _labels(env: dict) -> list[dict]:
@@ -302,7 +302,7 @@ def test_projects_lists_all_project_metadata(pykja_env):
 
 
 def test_projects_filter_by_id_returns_matching_project(pykja_env):
-    projects = json.loads(_run(["project", "ls", "2"], pykja_env).stdout)
+    projects = json.loads(_run(["project", "ls", "2", "--json"], pykja_env).stdout)
     assert len(projects) == 1
     assert projects[0]["id"] == 2
 
@@ -311,7 +311,7 @@ def test_projects_formatted_renders_table(pykja_env):
     env = pykja_env.copy()
     env["COLUMNS"] = "200"
 
-    result = _run(["project", "ls", "-f"], env)
+    result = _run(["project", "ls"], env)
     assert "ID" in result.stdout
     assert "Updated" in result.stdout
     assert "Title" in result.stdout
@@ -377,6 +377,11 @@ def test_project_archive_and_unarchive_toggle_is_archived(pykja_env):
     assert output["project"]["is_archived"] is True
 
     projects = _projects(pykja_env)
+    assert not any(project["id"] == created["id"] for project in projects)
+
+    projects = json.loads(
+        _run(["project", "ls", "--archived", "--json"], pykja_env).stdout
+    )
     archived = next(project for project in projects if project["id"] == created["id"])
     assert archived["is_archived"] is True
 

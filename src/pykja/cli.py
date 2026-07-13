@@ -505,9 +505,11 @@ async def _load_projects(
     return _visible_projects(_filter_projects(projects, project_ids))
 
 
-async def _load_project_catalog(project_ids: list[int] | None = None) -> list[dict]:
+async def _load_project_catalog(
+    project_ids: list[int] | None = None, *, include_archived: bool = False
+) -> list[dict]:
     async with api.vikunja_client() as client:
-        raw_projects = await api.get_projects(client)
+        raw_projects = await api.get_projects(client, include_archived=include_archived)
 
     projects: list[dict] = []
     wanted = set(project_ids) if project_ids else None
@@ -519,6 +521,8 @@ async def _load_project_catalog(project_ids: list[int] | None = None) -> list[di
         ):
             continue
         if wanted is not None and raw_project["id"] not in wanted:
+            continue
+        if not include_archived and raw_project.get("is_archived", False):
             continue
 
         projects.append(_project_metadata_from_raw(raw_project))
@@ -564,17 +568,22 @@ def project_ls(
     project_ids: Annotated[
         Optional[list[int]], typer.Argument(help="Project IDs to filter")
     ] = None,
-    formatted: Annotated[
-        bool, typer.Option("--formatted", "-f", help="Output formatted table")
+    archived: Annotated[
+        bool, typer.Option("--archived", help="Include archived projects")
+    ] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Output project metadata as JSON")
     ] = False,
 ):
     """List project metadata."""
-    projects_data = _run(_load_project_catalog(project_ids))
-    if formatted:
+    projects_data = _run(
+        _load_project_catalog(project_ids, include_archived=archived)
+    )
+    if json_output:
+        builtins.print(json.dumps(projects_data))
+    else:
         print(f"[dim]{len(projects_data)} projects[/dim]")
         render_projects(projects_data)
-    else:
-        builtins.print(json.dumps(projects_data))
 
 
 @project_app.command("create")
