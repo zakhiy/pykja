@@ -54,6 +54,7 @@ pykja project unarchive 12
 
 pykja label ls
 pykja label create bug --color ff0000
+pykja label color 12 ff8800
 
 pykja task ls
 pykja task ls --title release --label bug --due-date 2026-04-20

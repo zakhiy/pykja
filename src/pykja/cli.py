@@ -1,6 +1,7 @@
 import asyncio
 import builtins
 import json
+import re
 from typing import Annotated, Optional
 
 import httpx
@@ -757,6 +758,35 @@ def label_create(
     _emit_mutation_result(
         _mutation_payload("label.create", label=label),
         f"[green]+[/green] Created label [bold]{label.get('id')}[/bold]: {label.get('title')}",
+        formatted,
+    )
+
+
+@label_app.command("color")
+def label_color(
+    label_id: Annotated[
+        int, typer.Argument(help="Label ID (see `pykja label ls`)", min=1)
+    ],
+    color: Annotated[
+        str, typer.Argument(help="Six-digit hex color, optionally prefixed with #")
+    ],
+    formatted: MutationFormattedOption = False,
+):
+    """Change the color of an existing label."""
+    color = color.removeprefix("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", color):
+        raise typer.BadParameter(
+            "Expected a six-digit hex color, e.g. ff8800.", param_hint="color"
+        )
+
+    async def _label_color() -> dict:
+        async with api.vikunja_client() as client:
+            return await api.set_label_color(client, label_id, color)
+
+    label = _run(_label_color())
+    _emit_mutation_result(
+        _mutation_payload("label.color", label=label),
+        f"[green]✓[/green] Label [bold]{label_id}[/bold] color changed to #{label['hex_color']}.",
         formatted,
     )
 

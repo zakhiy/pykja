@@ -118,6 +118,22 @@ async def create_label(client: httpx.AsyncClient, **fields) -> dict:
     return await _request(client, "PUT", "/labels", json=fields)
 
 
+async def set_label_color(client: httpx.AsyncClient, label_id: int, color: str) -> dict:
+    path = f"/labels/{label_id}"
+    label = await _get(client, path)
+    # Vikunja replaces all editable label fields on update.
+    return await _request(
+        client,
+        "POST",
+        path,
+        json={
+            "title": label["title"],
+            "description": label["description"],
+            "hex_color": color,
+        },
+    )
+
+
 async def create_project(client: httpx.AsyncClient, **fields) -> dict:
     return await _request(client, "PUT", "/projects", json=fields)
 

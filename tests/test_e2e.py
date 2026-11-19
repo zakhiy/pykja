@@ -12,6 +12,7 @@ import json
 import subprocess
 
 import httpx
+import pytest
 
 
 REQUIRED_TASK_ATTRS = {
@@ -472,6 +473,39 @@ def test_label_create_adds_label(pykja_env):
     )
     assert created is not None
     assert created["color"] == "ffaa00"
+
+
+@pytest.mark.parametrize("formatted", [False, True])
+def test_label_color_persists_without_changing_metadata(pykja_env, formatted):
+    with httpx.Client(
+        headers={"Authorization": f"Bearer {pykja_env['VIKUNJA_TOKEN']}"}
+    ) as client:
+        labels_url = f"{pykja_env['VIKUNJA_URL']}/labels"
+        response = client.put(
+            labels_url,
+            json={
+                "title": "Format test" if formatted else "Recolor me",
+                "description": "Keep this description",
+                "hex_color": "ff0000",
+            },
+        )
+        original = response.raise_for_status().json()
+        label_id = original["id"]
+
+        args = ["label", "color", str(label_id)]
+        if formatted:
+            result = _run([*args, "#ff8800", "-f"], pykja_env)
+            assert f"Label {label_id} color changed to #ff8800." in result.stdout
+        else:
+            output = _json_result(_run([*args, "ff8800"], pykja_env))
+            assert output["ok"] is True
+            assert output["mutation"] == "label.color"
+            assert output["label"]["hex_color"] == "ff8800"
+
+        updated = client.get(f"{labels_url}/{label_id}").raise_for_status().json()
+        assert updated["hex_color"] == "ff8800"
+        assert updated["title"] == original["title"]
+        assert updated["description"] == original["description"]
 
 
 def test_task_returns_detailed_context(pykja_env):

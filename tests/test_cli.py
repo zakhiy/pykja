@@ -3,6 +3,7 @@ import json
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
 import pykja.cli as cli
 from pykja.cli import _emit_mutation_result, _patch_task_fields
@@ -20,6 +21,18 @@ def test_emit_mutation_result_can_output_formatted_status(capsys):
 
     captured = capsys.readouterr()
     assert captured.out.strip() == "created"
+
+
+@pytest.mark.parametrize("color", ["red", "12345", "1234567", "gg0000"])
+def test_label_color_rejects_invalid_hex_before_connecting(monkeypatch, color):
+    def unexpected_client():
+        pytest.fail("Invalid colors must not connect to Vikunja")
+
+    monkeypatch.setattr(cli.api, "vikunja_client", unexpected_client)
+    result = CliRunner().invoke(cli.app, ["label", "color", "12", color])
+
+    assert result.exit_code == 2
+    assert "Expected a six-digit hex color" in result.stderr
 
 
 def test_project_ls_defaults_to_formatted_active_projects(monkeypatch):
