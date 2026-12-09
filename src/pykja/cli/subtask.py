@@ -21,6 +21,7 @@ from ._tasks import (
     _load_task_with_context,
     _patch_task_fields,
     _resolve_label_ids,
+    _subtask_bucket_id,
     _subtask_relations,
 )
 
@@ -78,7 +79,7 @@ def task_subtask_create(
                 client,
                 project_id=ref["project"]["id"],
                 title=title,
-                bucket_id=ref["bucket"]["id"],
+                bucket_id=await _subtask_bucket_id(client, ref["project"], ref["bucket"]),
                 **payload,
             )
             if requested_labels and raw_task.get("id") is not None:

@@ -1,5 +1,3 @@
-import builtins
-import json
 from datetime import datetime, timezone
 from rich import box
 from rich.console import Console
@@ -28,7 +26,7 @@ def _due_date_label(due: str) -> str:
         now = datetime.now(timezone.utc)
         diff = dt - now
         if diff.days < 0:
-            return f"[red]overdue[/red]"
+            return "[red]overdue[/red]"
         if diff.days == 0:
             return "[yellow]today[/yellow]"
         if diff.days == 1:
@@ -62,7 +60,6 @@ def render_tasks(tasks: list[dict]) -> None:
         color_open = f"[{color}]" if color else ""
         color_close = f"[/{color}]" if color else ""
 
-        pid = task.get("project_id", "")
         pcolor = task.get("project_color", "")
         proj = f"[#{pcolor}]■[/#{pcolor}]" if pcolor else "[dim]■[/dim]"
 
@@ -70,10 +67,10 @@ def render_tasks(tasks: list[dict]) -> None:
         pct = task.get("percent_done")
         if done:
             done_str = "[green]✓[/green]"
-        elif pct is not None:
+        elif pct:
             done_str = f"{int(pct * 100)}%"
         else:
-            done_str = "[dim] [/dim]"
+            done_str = "[dim]-[/dim]"
 
         due = _due_date_label(task.get("due_date", ""))
         labels = task.get("labels") or []

@@ -58,7 +58,7 @@ def normalize_description(value: str | None) -> str:
     if not value:
         return ""
 
-    text = html.unescape(value)
+    text = value
     replacements = {
         r"<br\s*/?>": "\n",
         r"</p\s*>": "\n\n",
@@ -71,6 +71,7 @@ def normalize_description(value: str | None) -> str:
         text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
 
     text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
@@ -91,6 +92,26 @@ def normalize_description(value: str | None) -> str:
     normalized = "\n".join(compact_lines).strip()
     normalized = re.sub(r"(?m)(^- .*?)\n\n(?=- )", r"\1\n", normalized)
     return normalized
+
+
+def normalize_related_tasks(raw_related: object) -> dict[str, list[dict]]:
+    """Reduce Vikunja's related task objects to {kind: [{id, title, done}]}."""
+    if not isinstance(raw_related, dict):
+        return {}
+    related: dict[str, list[dict]] = {}
+    for kind, items in raw_related.items():
+        if not isinstance(items, list):
+            continue
+        related[kind] = [
+            {
+                "id": item["id"],
+                "title": item.get("title", ""),
+                "done": item.get("done", False),
+            }
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("id"), int)
+        ]
+    return related
 
 
 def build_task(raw_task: dict, *, normalize_html_description: bool = True) -> Task:
@@ -114,7 +135,7 @@ def build_task(raw_task: dict, *, normalize_html_description: bool = True) -> Ta
         "percent_done": raw_task.get("percent_done")
         if "percent_done" in raw_task
         else None,
-        "related_tasks": raw_task.get("related_tasks", {}),
+        "related_tasks": normalize_related_tasks(raw_task.get("related_tasks")),
         "created": raw_task.get("created"),
         "updated": raw_task.get("updated"),
     }

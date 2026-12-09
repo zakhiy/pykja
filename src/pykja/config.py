@@ -24,15 +24,15 @@ PRIORITY_NAMES: dict[str, int] = {v: k for k, v in PRIORITY_LABELS.items() if v}
 def require_token() -> str:
     token = os.getenv("VIKUNJA_TOKEN")
     if not token:
-        log.error("config_missing_token", env_var="VIKUNJA_TOKEN")
+        log.debug("config_missing_token", env_var="VIKUNJA_TOKEN")
         raise ConfigError("VIKUNJA_TOKEN is unset.")
     return token
 
 
 def require_url() -> str:
-    base = os.getenv("VIKUNJA_URL", "")
+    base = os.getenv("VIKUNJA_URL", "").strip().rstrip("/")
     if not base:
-        log.error("config_missing_url", env_var="VIKUNJA_URL")
+        log.debug("config_missing_url", env_var="VIKUNJA_URL")
         raise ConfigError("VIKUNJA_URL is unset.")
     return base
 

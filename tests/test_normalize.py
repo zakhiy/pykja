@@ -173,3 +173,24 @@ class TestDescriptionNormalization:
             [],
         )
         assert project["description"] == MARKDOWNISH_DESCRIPTION
+
+
+def test_normalize_description_keeps_escaped_markup_as_text():
+    assert normalize_description("<p>Use &lt;div&gt; for the card</p>") == "Use <div> for the card"
+
+
+def test_build_task_reduces_related_tasks():
+    task = build_task(
+        {
+            "id": 1,
+            "title": "Parent",
+            "related_tasks": {
+                "subtask": [{"id": 2, "title": "Child", "done": True, "labels": None}]
+            },
+        }
+    )
+    assert task["related_tasks"] == {"subtask": [{"id": 2, "title": "Child", "done": True}]}
+
+
+def test_build_task_related_tasks_null_is_empty():
+    assert build_task({"id": 1, "title": "Test", "related_tasks": None})["related_tasks"] == {}

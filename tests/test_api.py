@@ -2,8 +2,16 @@ import asyncio
 from collections import Counter
 
 import httpx
+import pytest
 
-from pykja.api import _request, get_labels, get_project_views, get_projects
+from pykja.api import (
+    VikunjaResponseError,
+    _request,
+    get_labels,
+    get_project_views,
+    get_projects,
+    get_view_tasks_raw,
+)
 
 
 def test_request_returns_empty_dict_for_empty_success_body(monkeypatch):
@@ -307,3 +315,93 @@ def test_get_project_views_skips_projects_with_failing_task_views(monkeypatch):
         asyncio.run(client.aclose())
 
     assert [project["title"] for project, _view_id in project_views] == ["Good"]
+
+
+def _fake_env(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+
+def _call(handler, coro_factory):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        return asyncio.run(coro_factory(client))
+    finally:
+        asyncio.run(client.aclose())
+
+
+def test_get_projects_follows_pagination_header(monkeypatch):
+    _fake_env(monkeypatch)
+    pages: list[str] = []
+    pseudo = {"id": -2, "title": "My Open Tasks"}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        page = request.url.params["page"]
+        pages.append(page)
+        headers = {"x-pagination-total-pages": "2"}
+        if page == "1":
+            return httpx.Response(200, json=[{"id": 1}, {"id": 2}, pseudo], headers=headers)
+        if page == "2":
+            return httpx.Response(200, json=[{"id": 3}, pseudo], headers=headers)
+        # Vikunja keeps returning the pseudo project past the last page.
+        return httpx.Response(200, json=[pseudo], headers={"x-pagination-total-pages": "0"})
+
+    projects = _call(handler, lambda client: get_projects(client, include_archived=False))
+
+    assert pages == ["1", "2"]
+    assert [project["id"] for project in projects] == [1, 2, -2, 3]
+
+
+def test_pagination_without_header_stops_when_nothing_new(monkeypatch):
+    _fake_env(monkeypatch)
+    pages: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        pages.append(request.url.params["page"])
+        return httpx.Response(200, json=[{"id": 1}, {"id": -2}])
+
+    projects = _call(handler, lambda client: get_projects(client, include_archived=False))
+
+    assert pages == ["1", "2"]
+    assert [project["id"] for project in projects] == [1, -2]
+
+
+def test_get_view_tasks_raw_fetches_remaining_bucket_pages(monkeypatch):
+    _fake_env(monkeypatch)
+    requests: list[dict] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        requests.append(params)
+        if "filter" not in params:
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": 10, "title": "Big", "count": 5, "tasks": [{"id": 1}, {"id": 2}]},
+                    {"id": 11, "title": "Small", "count": 1, "tasks": [{"id": 9}]},
+                ],
+            )
+        assert params["filter"] == "bucket_id = 10"
+        page = params["page"]
+        if page == "2":
+            return httpx.Response(200, json=[{"id": 3}, {"id": 4}])
+        if page == "3":
+            return httpx.Response(200, json=[{"id": 5}])
+        return httpx.Response(200, json=[])
+
+    buckets = _call(handler, lambda client: get_view_tasks_raw(client, 1, 2))
+
+    assert [task["id"] for task in buckets[0]["tasks"]] == [1, 2, 3, 4, 5]
+    assert [task["id"] for task in buckets[1]["tasks"]] == [9]
+    assert [r.get("page") for r in requests if "filter" in r] == ["2", "3"]
+
+
+def test_non_json_response_raises_clear_error(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<!doctype html><html></html>")
+
+    with pytest.raises(VikunjaResponseError, match="/api/v1"):
+        _call(handler, lambda client: _request(client, "GET", "/projects"))

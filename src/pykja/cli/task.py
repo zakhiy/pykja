@@ -167,6 +167,13 @@ def task_ls(
             "--nested", "-n", help="Output nested JSON (projects > buckets > tasks)"
         ),
     ] = False,
+    archived: Annotated[
+        bool,
+        typer.Option(
+            "--archived",
+            help="Include archived projects (projects given by ID are always included)",
+        ),
+    ] = False,
 ):
     """List tasks directly from Vikunja."""
     hydrate_tasks = fresh
@@ -176,6 +183,7 @@ def task_ls(
                 projects,
                 hydrate_tasks=hydrate_tasks,
                 raw_description=raw_description,
+                include_archived=archived,
             )
         ),
         title=title,
@@ -527,19 +535,20 @@ def _task_label_command(
     task_id: int, action: str, label_name: str, formatted: bool
 ) -> None:
     if action not in ("add", "remove"):
-        print("[red]Error:[/] action must be [bold]add[/bold] or [bold]remove[/bold]")
-        raise typer.Exit(1)
+        _die("action must be add or remove")
 
     async def _label() -> dict:
         async with api.vikunja_client() as client:
             label_map = await api.get_label_map(client)
-            ref = _find_task(await api.get_projects_snapshot(client), task_id)
-            if ref is None:
-                _die(f"Task {task_id} not found")
+            # Fails with Vikunja's "task does not exist" error for unknown IDs.
+            await api.get_task(client, task_id)
 
             label_info = label_map.get(label_name.lower())
             if label_info is None:
-                _die("Unknown label.")
+                _die(
+                    f"Unknown label: {label_name}. "
+                    "Create it first with `pykja label create`."
+                )
 
             if action == "add":
                 await api.add_label(client, task_id, label_info["id"])

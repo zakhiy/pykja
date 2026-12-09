@@ -67,3 +67,16 @@ def test_render_tasks_truncates_long_bucket_titles(monkeypatch):
 
     assert "Waiting f…" in text
     assert "Waiting for review" not in text
+
+
+def test_render_tasks_hides_zero_progress(monkeypatch):
+    text = _render_to_text(
+        monkeypatch,
+        [
+            {"id": 1, "title": "Open", "bucket": "To-Do", "percent_done": 0},
+            {"id": 2, "title": "Halfway", "bucket": "Doing", "percent_done": 0.5},
+        ],
+    )
+
+    assert "0%" not in text.replace("50%", "")
+    assert "50%" in text

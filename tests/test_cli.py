@@ -9,8 +9,8 @@ import pykja.cli as cli
 from pykja import api
 from pykja.cli import project as project_cli
 from pykja.cli import task as task_cli
-from pykja.cli._shared import _emit_mutation_result
-from pykja.cli._tasks import _patch_task_fields
+from pykja.cli._shared import _emit_mutation_result, _http_error_message
+from pykja.cli._tasks import _parse_fields, _patch_task_fields
 
 
 def test_emit_mutation_result_defaults_to_json(capsys):
@@ -187,6 +187,7 @@ def test_task_ls_filters_without_implicit_hydration(monkeypatch, capsys):
         *,
         hydrate_tasks: bool = False,
         raw_description: bool = False,
+        include_archived: bool = False,
     ):
         captured["project_ids"] = project_ids
         captured["hydrate_tasks"] = hydrate_tasks
@@ -251,6 +252,7 @@ def test_task_ls_fresh_explicitly_hydrates(monkeypatch, capsys):
         *,
         hydrate_tasks: bool = False,
         raw_description: bool = False,
+        include_archived: bool = False,
     ):
         captured["hydrate_tasks"] = hydrate_tasks
         return []
@@ -261,3 +263,27 @@ def test_task_ls_fresh_explicitly_hydrates(monkeypatch, capsys):
 
     assert json.loads(capsys.readouterr().out) == []
     assert captured["hydrate_tasks"] is True
+
+
+def test_parse_fields_keeps_text_fields_as_strings():
+    fields = _parse_fields(["title=2026", "hex_color=112233", "priority=3", "done=true"])
+
+    assert fields == {"title": "2026", "hex_color": "112233", "priority": 3, "done": True}
+
+
+def test_http_error_message_uses_vikunja_message():
+    request = httpx.Request("GET", "http://test.local/api/v1/tasks/1")
+    response = httpx.Response(
+        404, json={"code": 4002, "message": "This task does not exist"}, request=request
+    )
+    error = httpx.HTTPStatusError("404", request=request, response=response)
+
+    assert _http_error_message(error) == "This task does not exist"
+
+
+def test_errors_are_written_to_stderr():
+    result = CliRunner().invoke(cli.app, ["task", "patch", "1", "no-equals-sign"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "Bad format" in result.stderr

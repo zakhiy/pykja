@@ -231,6 +231,35 @@ async def _load_raw_task_patch_payload(client, task_id: int) -> dict:
     return current_task
 
 
+async def _subtask_bucket_id(client, project: Project, parent_bucket: Bucket) -> int:
+    """Bucket for a new subtask: the parent's, unless that is the done bucket.
+
+    Vikunja marks every task in the done bucket as done, so a subtask of a
+    finished task goes to the board's default bucket instead.
+    """
+    raw_project = await api.get_project(client, project["id"])
+    view = next(
+        (
+            view
+            for view in raw_project.get("views") or []
+            if isinstance(view, dict) and view.get("view_kind") == "kanban"
+        ),
+        {},
+    )
+    done_bucket_id = view.get("done_bucket_id")
+    if not done_bucket_id or parent_bucket["id"] != done_bucket_id:
+        return parent_bucket["id"]
+
+    bucket_ids = [bucket["id"] for bucket in project["buckets"]]
+    default_bucket_id = view.get("default_bucket_id")
+    if default_bucket_id in bucket_ids and default_bucket_id != done_bucket_id:
+        return default_bucket_id
+    return next(
+        (bucket_id for bucket_id in bucket_ids if bucket_id != done_bucket_id),
+        parent_bucket["id"],
+    )
+
+
 def _get_next_bucket(project: Project, bucket_index: int) -> Bucket | None:
     buckets = project["buckets"]
     if not buckets or bucket_index < 0 or bucket_index >= len(buckets):
@@ -318,12 +347,19 @@ def _position_after(sorted_tasks: list[dict], index: int) -> float:
     return (current + following) / 2.0
 
 
+# Fields Vikunja expects as strings, even when the value looks like a number.
+TEXT_FIELDS = {"title", "description", "identifier", "hex_color"}
+
+
 def _parse_fields(fields: list[str]) -> dict:
     parsed: dict = {}
     for field in fields:
         if "=" not in field:
             _die(f"Bad format: {field!r} — use key=value")
         key, _, value = field.partition("=")
+        if key in TEXT_FIELDS:
+            parsed[key] = value
+            continue
         lowered = value.lower()
         if lowered == "true":
             parsed[key] = True
@@ -387,6 +423,7 @@ async def _load_projects(
     *,
     hydrate_tasks: bool = False,
     raw_description: bool = False,
+    include_archived: bool = False,
 ) -> list[Project]:
     selected_project_ids = set(project_ids) if project_ids else None
     async with api.vikunja_client() as client:
@@ -395,6 +432,8 @@ async def _load_projects(
             project_ids=selected_project_ids,
             hydrate_tasks=hydrate_tasks,
             normalize_task_descriptions=not raw_description,
+            # Projects named by ID are always included, archived or not.
+            include_archived=include_archived,
         )
     return _visible_projects(_filter_projects(projects, project_ids))
 

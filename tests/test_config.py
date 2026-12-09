@@ -28,3 +28,8 @@ def test_request_timeout_rejects_invalid_values(monkeypatch):
 
     with pytest.raises(ConfigError, match="PYKJA_TIMEOUT must be a number"):
         request_timeout()
+
+
+def test_require_url_strips_trailing_slash(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "https://vikunja.example.com/api/v1/ ")
+    assert require_url() == "https://vikunja.example.com/api/v1"

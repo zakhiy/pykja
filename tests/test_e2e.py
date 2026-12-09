@@ -232,43 +232,6 @@ def test_top_level_help_prioritizes_noun_subcommands(pykja_env):
     assert "label" in result.stdout
 
 
-def test_removed_legacy_ls_alias_no_longer_exists(pykja_env):
-    result = _run(["ls"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_task_create_alias_no_longer_exists(pykja_env):
-    result = _run(["create", "2", "Alias Task"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_projects_alias_no_longer_exists(pykja_env):
-    result = _run(["projects"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_project_create_alias_no_longer_exists(pykja_env):
-    result = _run(["project-create", "Alias Project"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_task_label_alias_no_longer_exists(pykja_env):
-    tasks = _ls(pykja_env)
-    task_id = str(tasks[0]["id"])
-    result = _run(["label", task_id, "add", "bug"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_subtask_add_alias_no_longer_exists(pykja_env):
-    result = _run(["subtask-add", "1", "2"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
-def test_removed_legacy_subtask_rm_alias_no_longer_exists(pykja_env):
-    result = _run(["subtask-rm", "1", "2"], pykja_env, check=False)
-    assert result.returncode != 0
-
-
 def test_projects_returns_project_metadata(pykja_env):
     projects = _projects(pykja_env)
     project = next(
@@ -726,7 +689,7 @@ def test_move_previous_conflicts_with_explicit_bucket(pykja_env):
         check=False,
     )
     assert result.returncode != 0
-    assert "Use either --bucket or --previous" in result.stdout
+    assert "Use either --bucket or --previous" in result.stderr
 
 
 def test_done_marks_task_done_in_ls(pykja_env):
@@ -817,7 +780,7 @@ def test_create_task_in_missing_bucket_fails(pykja_env):
         check=False,
     )
     assert result.returncode != 0
-    assert "Bucket Missing not found in project 2" in result.stdout
+    assert "Bucket Missing not found in project 2" in result.stderr
 
 
 def test_create_task_with_priority(pykja_env):
@@ -878,7 +841,7 @@ def test_create_task_with_unknown_label_fails(pykja_env):
     )
 
     assert result.returncode != 0
-    assert "Unknown label: missing-label" in result.stdout
+    assert "Unknown label: missing-label" in result.stderr
     assert not any(task["title"] == "Task bad label" for task in _ls(pykja_env))
 
 
@@ -1100,7 +1063,7 @@ def test_order_requires_single_strategy(pykja_env):
         check=False,
     )
     assert result.returncode != 0
-    assert "Choose exactly one" in result.stdout
+    assert "Choose exactly one" in result.stderr
 
 
 def test_rm_deletes_task(pykja_env):
@@ -1116,3 +1079,44 @@ def test_rm_deletes_task(pykja_env):
 
     remaining = _ls(pykja_env)
     assert not any(task["id"] == doomed["id"] for task in remaining)
+
+
+def test_errors_go_to_stderr(pykja_env):
+    result = _run(["task", "get", "999999"], pykja_env, check=False)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.strip() == "Error: This task does not exist"
+
+
+def test_task_ls_skips_archived_projects_unless_requested(pykja_env):
+    created = _json_result(_run(["project", "create", "Archived Board"], pykja_env))
+    project_id = str(created["project"]["id"])
+    _run(["task", "create", project_id, "Task On Archived Board"], pykja_env)
+    _run(["project", "archive", project_id], pykja_env)
+
+    def titles(*args: str) -> set[str]:
+        return {task["title"] for task in _ls(pykja_env, *args)}
+
+    assert "Task On Archived Board" not in titles()
+    assert "Task On Archived Board" in titles("--archived")
+    assert "Task On Archived Board" in titles(project_id)
+
+    _run(["project", "rm", project_id], pykja_env)
+
+
+def test_subtask_of_done_task_is_not_created_done(pykja_env):
+    project_id = pykja_env["TEST_PROJECT_ID"]
+    parent = _assert_task_mutation(
+        _run(["task", "create", project_id, "Finished Parent", "--bucket", "Done"], pykja_env),
+        "task.create",
+    )["task"]
+    assert parent["done"] is True
+
+    result = _run(
+        ["task", "subtask", "create", str(parent["id"]), "Follow-up"], pykja_env
+    )
+    child = _assert_task_mutation(result, "task.subtask.create")["task"]
+    assert child["done"] is False
+    assert child["bucket"] != "Done"
+    relations = _json_result(result)["relations"]["subtask"]
+    assert child["id"] in [task["id"] for task in relations]

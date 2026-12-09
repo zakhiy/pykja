@@ -8,8 +8,13 @@ from typing import Annotated
 import httpx
 import typer
 from rich import print
+from rich.console import Console
+from rich.markup import escape
 
+from ..api import VikunjaResponseError
 from ..config import ConfigError
+
+_stderr = Console(stderr=True)
 
 MutationFormattedOption = Annotated[
     bool,
@@ -18,8 +23,20 @@ MutationFormattedOption = Annotated[
 
 
 def _die(message: str) -> None:
-    print(f"[bold red]Error:[/] {message}")
+    _stderr.print(f"[bold red]Error:[/] {escape(message)}", soft_wrap=True)
     raise typer.Exit(1)
+
+
+def _http_error_message(exc: httpx.HTTPStatusError) -> str:
+    """Vikunja errors look like {"code": 4002, "message": "..."}; show the message."""
+    try:
+        body = exc.response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict) and isinstance(body.get("message"), str):
+        return body["message"]
+    text = exc.response.text.strip()
+    return text or f"HTTP {exc.response.status_code} from {exc.request.url}"
 
 
 def _emit_mutation_result(payload: dict, message: str, formatted: bool) -> None:
@@ -36,10 +53,9 @@ def _mutation_payload(mutation: str, **payload) -> dict:
 def _run(coro):
     try:
         return asyncio.run(coro)
-    except ConfigError as exc:
+    except (ConfigError, VikunjaResponseError) as exc:
         _die(str(exc))
     except httpx.HTTPStatusError as exc:
-        message = exc.response.text.strip() or str(exc)
-        _die(message)
+        _die(_http_error_message(exc))
     except httpx.HTTPError as exc:
-        _die(str(exc))
+        _die(f"Could not reach Vikunja: {exc}")
