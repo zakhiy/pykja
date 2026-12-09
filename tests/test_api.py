@@ -6,7 +6,10 @@ import httpx
 from pykja.api import _request, get_labels, get_project_views, get_projects
 
 
-def test_request_returns_empty_dict_for_empty_success_body():
+def test_request_returns_empty_dict_for_empty_success_body(monkeypatch):
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "test-token")
+
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(204, content=b"")
 

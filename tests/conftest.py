@@ -7,6 +7,13 @@ import httpx
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolate_vikunja_env(monkeypatch):
+    """Keep the developer's real Vikunja credentials out of tests."""
+    monkeypatch.delenv("VIKUNJA_URL", raising=False)
+    monkeypatch.delenv("VIKUNJA_TOKEN", raising=False)
+
+
 @pytest.fixture(scope="session")
 def vikunja_env():
     """Starts a local Vikunja docker container and seeds a user/project."""
