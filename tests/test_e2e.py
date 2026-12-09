@@ -14,6 +14,8 @@ import subprocess
 import httpx
 import pytest
 
+pytestmark = pytest.mark.e2e
+
 
 REQUIRED_TASK_ATTRS = {
     "id",

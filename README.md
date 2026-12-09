@@ -1,206 +1,311 @@
 # pykja
 
-`pykja` is a command-line client for [Vikunja](https://vikunja.io/) that talks to the API directly.
+[![CI](https://github.com/zakhiy/pykja/actions/workflows/ci.yml/badge.svg)](https://github.com/zakhiy/pykja/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pykja)](https://pypi.org/project/pykja/)
+[![Python](https://img.shields.io/pypi/pyversions/pykja)](https://pypi.org/project/pykja/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/zakhiy/pykja/blob/main/LICENSE)
 
-It is aimed at fast terminal usage for listing, creating, moving, patching, labeling, and reordering tasks on Vikunja kanban boards.
+pykja is a command-line client for [Vikunja](https://vikunja.io/). It works on the kanban view of your
+projects: you can list tasks by bucket, move them between buckets, reorder them, and create or edit
+them without opening the web interface.
 
-## Requirements
+Commands print JSON by default, so the output can be piped into `jq` or read by scripts. Add `-f` to
+get a table or a one-line status instead.
 
-- Python 3.13+
-- A reachable Vikunja instance
-- A Vikunja API token
-- A Vikunja API base URL ending in `/api/v1`
+[Installation](#installation) • [How to use](#how-to-use) • [Configuration](#configuration)
 
-## Installation
+## Features
+
+* List tasks as flat JSON, nested JSON (project → bucket → task), or a table.
+* Filter tasks by title, label, and due date.
+* Move a task to the next or previous bucket, or to a bucket by ID or name.
+* Reorder tasks within a bucket.
+* Create, edit, complete, and delete tasks. Manage labels and subtasks.
+* Create, archive, and delete projects, and add buckets to them.
+* Commands that change a task print the updated task and the new task order of every bucket they touched.
+
+## Demo
+
+![Listing a board, reordering a task, and moving tasks between buckets](https://raw.githubusercontent.com/zakhiy/pykja/main/docs/assets/board.gif)
+
+## How to use
+
+### Setup
+
+pykja needs the URL of your Vikunja API and an API token. Create a token in Vikunja under
+**Settings → API Tokens**, then export both:
 
 ```bash
-pip install pykja
+export VIKUNJA_URL="https://vikunja.example.com/api/v1"
+export VIKUNJA_TOKEN="tk_..."
 ```
 
-## Configuration
+The examples below use a project called *Website Relaunch* (ID 2) with the default To-Do, Doing,
+and Done buckets.
 
-Set these environment variables before using the CLI:
+### Listing projects
 
-```bash
-export VIKUNJA_URL="https://your-vikunja.example.com/api/v1"
-export VIKUNJA_TOKEN="tk_your_token_here"
+```console
+$ pykja project ls
+3 projects
+ ID      Fav   Arc   Parent   View    Updated        Title
+──────────────────────────────────────────────────────────────────────
+ 1       -     -     -        4       2026-12-09     Inbox
+ 2       ★     -     -        12      2026-12-09     Website Relaunch
+ 3       -     -     -        16      2026-12-09     Home
 ```
 
-Optional logging controls:
+`View` is the ID of the project's kanban view. Use `--archived` to include archived projects and
+`--json` to get the same data as JSON.
 
-```bash
-export PYKJA_LOG_LEVEL="INFO"
-export PYKJA_LOG_FORMAT="auto"   # auto | console | json
+### Listing tasks
+
+Pass one or more project IDs, or none to list tasks from every project:
+
+```console
+$ pykja task ls 2 -f
+6 tasks
+ ID      Proj    Bucket       Done    Due        Priority   Labels         Title
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+ 3       ■       To-Do        -       1w         medium     docs           Write launch announcement
+ 2       ■       To-Do        -       5d         high       design         Design pricing page
+ 1       ■       To-Do        -       tomorrow   urgent     bug            Fix login redirect loop
+ 5       ■       Doing        -       -          low        feature        Compress hero images
+ 4       ■       Doing        -       3d         high       feature        Migrate blog to new CMS
+ 6       ■       Done         ✓       -          -          feature        Set up uptime monitoring
 ```
 
-## Usage
+Without `-f`, `task ls` prints a JSON array of tasks. `-n` prints the same tasks grouped as
+`{"projects": [{..., "buckets": [{..., "tasks": [...]}]}]}`.
 
-Show top-level help:
+Archived projects are skipped unless you pass `--archived` or name them by ID. Projects without a
+kanban view are skipped too. `task ls` fetches each board in one request, in parallel; `--fresh`
+additionally fetches every task on its own for complete details, which is slower on large boards.
+
+To show a single task:
 
 ```bash
-pykja --help
+pykja task get 1
 ```
 
-Common commands:
+### Filtering
+
+`--title` matches part of the title, `--label` can be repeated and requires all given labels, and
+`--due-date` matches the start of the due date:
+
+```console
+$ pykja task ls --label bug -f
+1 tasks
+ ID      Proj    Bucket       Done    Due        Priority   Labels         Title
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+ 1       ■       To-Do        -       tomorrow   urgent     bug            Fix login redirect loop
+```
 
 ```bash
-pykja project ls
-pykja project ls --json
-pykja project ls --archived
-pykja project create "New Project" --description "Created from CLI"
-pykja project rm 12
-pykja project archive 12
-pykja project unarchive 12
+pykja task ls --title blog
+pykja task ls --due-date 2026-12      # due any day in December 2026
+```
 
+### Moving tasks between buckets
+
+`task move` moves a task to the next bucket. After the last bucket it wraps around to the first.
+
+```console
+$ pykja task move 1 -f
+→ Task 1 moved to Doing.
+
+$ pykja task move 1 --previous -f
+→ Task 1 moved to To-Do.
+
+$ pykja task move 2 --bucket Done -f
+→ Task 2 moved to Done.
+```
+
+`--bucket` takes a bucket ID or a bucket title (case-insensitive). A moved task goes to the bottom
+of its new bucket.
+
+### Reordering tasks within a bucket
+
+```bash
+pykja task order 1 --top
+pykja task order 1 --bottom
+pykja task order 1 --before 3
+pykja task order 1 --after 3
+```
+
+### Creating and editing tasks
+
+```console
+$ pykja task create 2 "Update privacy policy" --labels docs --priority medium --bucket Doing -f
++ Created task 9: Update privacy policy
+```
+
+Without `--bucket`, the task goes into the project's first bucket. Labels must already exist (see
+[Labels](#labels)). Priorities are `low`, `medium`, `high`, `urgent`, and `DO NOW`.
+
+`task patch` sets task fields from `key=value` pairs. `true`, `false`, `null`, and numbers are
+converted, and priorities can be given by name:
+
+```bash
+pykja task patch 3 priority=high
+pykja task patch 3 title="Write launch post" due_date=2026-12-20T17:00:00Z
+```
+
+Other task commands:
+
+```bash
+pykja task done 5
+pykja task reopen 5
+pykja task rm 5
+pykja task project set 5 3                  # move task 5 to project 3, first bucket
+pykja task project set 5 3 --bucket Doing   # ...or into a specific bucket
+```
+
+Vikunja ties the done state to the board's done bucket: `task done` moves the task into that bucket,
+and moving a task into it marks the task done.
+
+### Labels
+
+```bash
 pykja label ls
-pykja label create bug --color ff0000
-pykja label color 12 ff8800
-
-pykja task ls
-pykja task ls --title release --label bug --due-date 2026-04-20
-pykja task ls --fresh
-pykja task ls --raw-description
-pykja task ls -f
-pykja task ls -n
-pykja task get 42
-pykja task get 42 --raw-description
-
-pykja task create 2 "Ship PyPI release" --priority high
-pykja task create 2 "Fix login" --labels bug,feature
-pykja task create 2 "Standup" --bucket "Done"
-pykja task patch 42 title="Updated title" due_date=2026-04-20T09:00:00Z
-pykja task done 42
-pykja task reopen 42
-
-pykja task label add 42 bug
-pykja task label rm 42 bug
-
-pykja task move 42
-pykja task move 42 --previous
-pykja task move 42 --bucket 12
-pykja task move 42 --bucket "Done"
-pykja task order 42 --top
-pykja task order 42 --before 41
-
-pykja task subtask ls 42
-pykja task subtask create 42 "Write release notes"
-pykja task subtask add 42 77
-pykja task subtask rm 42 77
+pykja label create bug --color ef4444
+pykja label color 1 f97316
+pykja task label add 3 bug
+pykja task label rm 3 bug
 ```
 
-## Output
+### Subtasks
 
-- `pykja project ls` renders a compact table of active projects.
-- `pykja project ls --archived` includes archived projects.
-- `pykja project ls --json` returns project metadata as JSON.
-- `pykja task ls` returns flat JSON task data.
-- `pykja task ls --fresh` hydrates each task with full task metadata.
-- `pykja task ls --raw-description` returns raw task HTML descriptions without normalization.
-- `pykja task ls -n` returns nested `projects -> buckets -> tasks` JSON.
-- `pykja task ls -f` renders a compact task table.
-- `pykja task get --raw-description` returns raw task HTML description without normalization.
-- `pykja task create --labels` expects labels to already exist and adds them after task creation.
-- In kanban projects, `task create` defaults to first bucket when `--bucket` is omitted.
-- `task create --bucket` and `task move --bucket` accept either bucket ID or exact bucket title.
-- After `task create` or `task move`, task is expected to appear in target bucket in `pykja task ls` and `pykja task ls -n`.
-- Mutation commands return structured JSON on stdout by default.
-- Mutation commands accept `--formatted` / `-f` for human-readable status output.
-- Logs are written to stderr and are separate from JSON stdout.
-
-Project fields:
-
-```text
-id, title, color, identifier, description, created, updated,
-is_archived, is_favorite, parent_project_id, position, view_id
+```bash
+pykja task subtask create 2 "Draft pricing tiers"   # new task, linked under task 2
+pykja task subtask add 2 7                          # link existing task 7 under task 2
+pykja task subtask rm 2 7
+pykja task subtask ls 2
 ```
 
-Task fields:
+New subtasks are created in the parent's bucket. If the parent is in the done bucket, the subtask
+goes to the board's default bucket instead, so it doesn't start out done.
 
-```text
-id, title, identifier, bucket_id, bucket,
-project_id, project, project_color,
-priority, labels, done, due_date, percent_done, related_tasks
+### Projects and buckets
+
+```bash
+pykja project create "Garden" --color 16a34a --parent 3
+pykja project archive 4
+pykja project unarchive 4
+pykja project rm 4
+pykja project bucket create 2 Review
 ```
 
-Mutation responses use a stable envelope:
+## Using the JSON output
 
-```json
+All read commands print JSON unless `-f` is given. `project ls` is the exception: it prints a table
+unless `--json` is given. Errors and logs go to stderr, so stdout can always be parsed.
+
+![Filtering tasks, moving a task, and summarising a board with jq](https://raw.githubusercontent.com/zakhiy/pykja/main/docs/assets/scripting.gif)
+
+A task looks like this:
+
+```console
+$ pykja task get 1 | jq
 {
-  "ok": true,
-  "mutation": "task.done",
-  "task": {
-    "id": 123,
-    "identifier": "PRJ-1",
-    "title": "Example",
-    "description": "...",
-    "done": true,
-    "priority": "high",
-    "labels": ["work"],
-    "due_date": "2026-05-28T12:00:00Z",
-    "percent_done": 1,
-    "related_tasks": {"subtask": []},
-    "created": "...",
-    "updated": "...",
-    "project_id": 40,
-    "bucket_id": 9,
-    "bucket": "Done",
-    "project": "Work",
-    "project_color": "..."
-  }
+  "id": 1,
+  "title": "Fix login redirect loop",
+  "description": "",
+  "identifier": "#1",
+  "priority": "urgent",
+  "labels": ["bug"],
+  "done": false,
+  "due_date": "2026-12-10T17:00:00Z",
+  "percent_done": 0,
+  "related_tasks": {},
+  "created": "2026-12-09T15:24:21Z",
+  "updated": "2026-12-09T15:24:21Z",
+  "project_id": 2,
+  "project": "Website Relaunch",
+  "project_color": "8b5cf6",
+  "bucket_id": 7,
+  "bucket": "To-Do"
 }
 ```
 
-Task mutations return the same normalized task fields as `task get` / `task ls`.
+HTML descriptions are converted to plain text. Use `--raw-description` with `task ls` or `task get`
+to get the original HTML.
 
-Move, reorder, and delete mutations include affected bucket order:
+Commands that change something print an object with `"ok": true`, the name of the change, and the
+result. Commands that move, reorder, or delete a task also include the task order of each affected
+bucket:
 
-```json
+```console
+$ pykja task move 1 | jq '{mutation, bucket: .task.bucket, affected_buckets}'
 {
-  "ok": true,
   "mutation": "task.move",
-  "task": {},
+  "bucket": "Doing",
   "affected_buckets": [
-    {
-      "project_id": 40,
-      "bucket_id": 9,
-      "title": "Done",
-      "task_ids": [123, 4, 5]
-    }
+    { "project_id": 2, "bucket_id": 7, "title": "To-Do", "task_ids": [3, 2] },
+    { "project_id": 2, "bucket_id": 8, "title": "Doing", "task_ids": [5, 4, 1] }
   ]
 }
 ```
 
-Task delete responses return the deleted task ID instead of a task object:
+The `mutation` values are `task.create`, `task.patch`, `task.done`, `task.reopen`, `task.move`,
+`task.order`, `task.delete`, `task.project.set`, `task.label.add`, `task.label.remove`,
+`task.subtask.create`, `task.subtask.add`, `task.subtask.remove`, `project.create`,
+`project.delete`, `project.archive`, `project.unarchive`, `project.bucket.create`, `label.create`,
+and `label.color`. Deletes return `"deleted": {"task_id": ...}` (or `project_id`) instead of the
+object. Subtask commands also return the parent's `relations`.
 
-```json
-{
-  "ok": true,
-  "mutation": "task.delete",
-  "deleted": {"task_id": 123},
-  "affected_buckets": []
-}
+Some examples:
+
+```bash
+# Titles of all urgent tasks
+pykja task ls | jq -r '.[] | select(.priority == "urgent") | .title'
+
+# Number of tasks per bucket
+pykja task ls 2 -n | jq -r '.projects[0].buckets[] | "\(.title): \(.tasks | length)"'
+
+# Move every task labelled "bug" from To-Do to the next bucket
+pykja task ls 2 --label bug | jq -r '.[] | select(.bucket == "To-Do") | .id' |
+  xargs -n1 pykja task move
 ```
 
-Subtask mutations include the parent relation state:
+## Installation
 
-```json
-{
-  "ok": true,
-  "mutation": "task.subtask.add",
-  "parent_id": 100,
-  "task": {},
-  "relations": {
-    "subtask": [
-      {"id": 123, "title": "Child", "done": false}
-    ]
-  }
-}
+pykja requires Python 3.11 or newer. It is tested against Vikunja 2.8.0.
+
+```bash
+uv tool install pykja
+# or
+pipx install pykja
+# or
+pip install pykja
 ```
 
-## Notes
+Task and bucket commands use each project's kanban view. Vikunja creates one for every new project.
 
-- `pykja project ls` is metadata-only and makes a single `GET /projects` request.
-- `pykja project ls --archived` makes an additional request for archived projects.
-- Task and bucket commands expect the target project to have a kanban view and buckets.
-- Parent project information is exposed as `parent_project_id`.
-- HTML descriptions returned by Vikunja are normalized to plain text for CLI output.
+## Configuration
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `VIKUNJA_URL` | yes | API root, ending in `/api/v1`. |
+| `VIKUNJA_TOKEN` | yes | Vikunja API token. |
+| `PYKJA_TIMEOUT` | no | Request timeout in seconds. Default: `30`. |
+| `PYKJA_LOG_LEVEL` | no | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. Default: `WARNING`. `INFO` logs every write request. |
+| `PYKJA_LOG_FORMAT` | no | `auto`, `console`, or `json`. Default: `auto`. |
+
+## Development
+
+```bash
+uv sync
+uv run pytest -m "not e2e"   # unit tests
+uv run pytest -m e2e         # end-to-end tests, starts Vikunja 2.8.0 in Docker on port 3456
+```
+
+## See also
+
+If you want a general-purpose Vikunja CLI, have a look at [vja](https://gitlab.com/ce72/vja). pykja is
+for people who organise work on boards and want to drive them from shell scripts, automation, or LLM
+tools.
+
+## License
+
+[MIT](https://github.com/zakhiy/pykja/blob/main/LICENSE)
