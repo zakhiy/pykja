@@ -34,8 +34,8 @@ def configure_logging() -> None:
     if _CONFIGURED:
         return
 
-    level_name = os.getenv("PYKJA_LOG_LEVEL", "INFO").upper().strip()
-    level = _LOG_LEVELS.get(level_name, logging.INFO)
+    level_name = os.getenv("PYKJA_LOG_LEVEL", "WARNING").upper().strip()
+    level = _LOG_LEVELS.get(level_name, logging.WARNING)
 
     structlog.configure(
         processors=[
