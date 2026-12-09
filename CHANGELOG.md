@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   and the labels column is hidden below about 90 columns, instead of every column
   being truncated on an 80-column terminal. Titles containing square brackets are
   shown as typed.
+- `task create` no longer saves the due date a second time, and `--no-context`
+  output includes the labels that were just added.
 
 ## [0.1.0] - 2026-12-09
 

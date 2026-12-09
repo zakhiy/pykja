@@ -833,7 +833,19 @@ def test_create_task_with_labels_persists(pykja_env):
     assert sorted(label.lower() for label in new_task["labels"]) == ["bug", "feature"]
 
 
-def test_create_task_with_unknown_label_fails(pykja_env):
+@pytest.mark.parametrize("no_context", [False, True])
+def test_create_task_output_includes_labels_and_due_date(pykja_env, no_context):
+    due_date = "2026-04-21T09:00:00Z"
+    title = f"Create output {no_context}"
+    args = ["task", "create", "2", title, "--labels", "bug", "-d", due_date]
+    if no_context:
+        args.append("--no-context")
+
+    output = _json_result(_run(args, pykja_env))
+
+    assert output["task"]["title"] == title
+    assert output["task"]["labels"] == ["bug"]
+    assert output["task"]["due_date"] == due_date
     project_id = 2
 
     result = _run(

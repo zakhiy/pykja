@@ -671,14 +671,14 @@ def task_create(
                 bucket_id=target_bucket_id,
                 **payload,
             )
-            if requested_labels and raw_task.get("id") is not None:
+            if label_ids and raw_task.get("id") is not None:
                 for label_id in label_ids:
                     await api.add_label(client, raw_task["id"], label_id)
-            if due_date and raw_task.get("id") is not None and not no_context:
-                await _patch_task_fields(client, raw_task["id"], {"due_date": due_date})
-            if raw_task.get("id") is not None and (requested_labels or due_date) and not no_context:
-                raw_task = await api.get_task(client, raw_task["id"])
             if no_context:
+                # The create response predates the labels; fetch the task once
+                # so the output includes them.
+                if label_ids:
+                    raw_task = await api.get_task(client, raw_task["id"])
                 return _mutation_payload("task.create", task=build_task(raw_task))
             return _mutation_payload(
                 "task.create",
