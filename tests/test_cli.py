@@ -6,7 +6,11 @@ import pytest
 from typer.testing import CliRunner
 
 import pykja.cli as cli
-from pykja.cli import _emit_mutation_result, _patch_task_fields
+from pykja import api
+from pykja.cli import project as project_cli
+from pykja.cli import task as task_cli
+from pykja.cli._shared import _emit_mutation_result
+from pykja.cli._tasks import _patch_task_fields
 
 
 def test_emit_mutation_result_defaults_to_json(capsys):
@@ -28,7 +32,7 @@ def test_label_color_rejects_invalid_hex_before_connecting(monkeypatch, color):
     def unexpected_client():
         pytest.fail("Invalid colors must not connect to Vikunja")
 
-    monkeypatch.setattr(cli.api, "vikunja_client", unexpected_client)
+    monkeypatch.setattr(api, "vikunja_client", unexpected_client)
     result = CliRunner().invoke(cli.app, ["label", "color", "12", color])
 
     assert result.exit_code == 2
@@ -44,12 +48,12 @@ def test_project_ls_defaults_to_formatted_active_projects(monkeypatch):
         captured["include_archived"] = include_archived
         return projects
 
-    monkeypatch.setattr(cli, "_load_project_catalog", fake_load_project_catalog)
+    monkeypatch.setattr(project_cli, "_load_project_catalog", fake_load_project_catalog)
     monkeypatch.setattr(
-        cli, "render_projects", lambda value: captured.update(rendered=value)
+        project_cli, "render_projects", lambda value: captured.update(rendered=value)
     )
 
-    cli.project_ls()
+    project_cli.project_ls()
 
     assert captured == {
         "project_ids": None,
@@ -66,9 +70,9 @@ def test_project_ls_json_can_include_archived_projects(monkeypatch, capsys):
         captured["include_archived"] = include_archived
         return projects
 
-    monkeypatch.setattr(cli, "_load_project_catalog", fake_load_project_catalog)
+    monkeypatch.setattr(project_cli, "_load_project_catalog", fake_load_project_catalog)
 
-    cli.project_ls(archived=True, json_output=True)
+    project_cli.project_ls(archived=True, json_output=True)
 
     assert captured["include_archived"] is True
     assert json.loads(capsys.readouterr().out) == projects
@@ -164,12 +168,12 @@ def test_task_create_no_context_skips_post_create_reads(monkeypatch, capsys):
     async def fail(*args, **kwargs):
         pytest.fail("no-context create should not fetch or patch after create")
 
-    monkeypatch.setattr(cli.api, "vikunja_client", lambda: FakeClient())
-    monkeypatch.setattr(cli.api, "create_task", fake_create_task)
-    monkeypatch.setattr(cli.api, "get_task", fail)
-    monkeypatch.setattr(cli, "_patch_task_fields", fail)
+    monkeypatch.setattr(api, "vikunja_client", lambda: FakeClient())
+    monkeypatch.setattr(api, "create_task", fake_create_task)
+    monkeypatch.setattr(api, "get_task", fail)
+    monkeypatch.setattr(task_cli, "_patch_task_fields", fail)
 
-    cli.task_create(1, "Task", bucket_id="12", due_date=due_date, no_context=True)
+    task_cli.task_create(1, "Task", bucket_id="12", due_date=due_date, no_context=True)
 
     output = json.loads(capsys.readouterr().out)
     assert output["task"]["due_date"] == due_date
@@ -229,9 +233,9 @@ def test_task_ls_filters_without_implicit_hydration(monkeypatch, capsys):
             }
         ]
 
-    monkeypatch.setattr(cli, "_load_projects", fake_load_projects)
+    monkeypatch.setattr(task_cli, "_load_projects", fake_load_projects)
 
-    cli.task_ls(labels=["habit"], due_date="2026-06-27", raw_description=True)
+    task_cli.task_ls(labels=["habit"], due_date="2026-06-27", raw_description=True)
 
     output = json.loads(capsys.readouterr().out)
     assert [task["id"] for task in output] == [101]
@@ -251,9 +255,9 @@ def test_task_ls_fresh_explicitly_hydrates(monkeypatch, capsys):
         captured["hydrate_tasks"] = hydrate_tasks
         return []
 
-    monkeypatch.setattr(cli, "_load_projects", fake_load_projects)
+    monkeypatch.setattr(task_cli, "_load_projects", fake_load_projects)
 
-    cli.task_ls(labels=["habit"], fresh=True)
+    task_cli.task_ls(labels=["habit"], fresh=True)
 
     assert json.loads(capsys.readouterr().out) == []
     assert captured["hydrate_tasks"] is True
