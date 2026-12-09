@@ -19,4 +19,5 @@ First public release.
 - Labels: list, create, recolor, and add/remove on tasks.
 - Subtasks: list, create, link, and unlink.
 - JSON output for every command that changes something, including the new task order of affected buckets.
+- `pykja --version`.
 - Tested against Vikunja 2.8.0 on Python 3.11–3.14.

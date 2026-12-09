@@ -1,5 +1,8 @@
 """Command-line entry point for pykja."""
 
+from importlib.metadata import version
+from typing import Annotated
+
 import typer
 
 from .label import label_app
@@ -16,3 +19,24 @@ app.add_typer(project_app, name="project")
 app.add_typer(task_app, name="task")
 app.add_typer(label_app, name="label")
 task_app.add_typer(task_subtask_app, name="subtask")
+
+
+def _print_version(value: bool) -> None:
+    if value:
+        print(f"pykja {version('pykja')}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    _version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_print_version,
+            is_eager=True,
+            help="Show the version and exit.",
+        ),
+    ] = False,
+) -> None:
+    """Command-line client for Vikunja kanban boards."""

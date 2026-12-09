@@ -287,3 +287,12 @@ def test_errors_are_written_to_stderr():
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "Bad format" in result.stderr
+
+
+def test_version_option_prints_package_version():
+    from importlib.metadata import version
+
+    result = CliRunner().invoke(cli.app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.stdout.strip() == f"pykja {version('pykja')}"
