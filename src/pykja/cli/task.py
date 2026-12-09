@@ -74,32 +74,42 @@ def task_project_set(
 
     async def _task_project_set() -> dict:
         async with api.vikunja_client() as client:
-            projects = await api.get_projects_snapshot(client)
-            ref = _find_task(projects, task_id)
+            project_views = await api.get_project_views(client)
+            ref = _find_task([project for project, _view_id in project_views], task_id)
             if ref is None:
                 _die(f"Task {task_id} not found")
 
-            target_project = next(
-                (project for project in projects if project["id"] == project_id), None
+            target = next(
+                (
+                    (project, view_id)
+                    for project, view_id in project_views
+                    if project["id"] == project_id
+                ),
+                None,
             )
-            if target_project is None:
+            if target is None:
                 _die(f"Project {project_id} not found")
+            target_project, target_view_id = target
 
-            target_bucket_id = bucket_id
-            if target_bucket_id is None:
+            if bucket_id is None:
                 if not target_project["buckets"]:
                     _die(f"Project {project_id} has no buckets")
-                target_bucket_id = target_project["buckets"][0]["id"]
+                target_bucket = target_project["buckets"][0]
             else:
-                target_bucket = _resolve_bucket(target_project, target_bucket_id)
+                target_bucket = _resolve_bucket(target_project, bucket_id)
                 if target_bucket is None:
-                    _die(f"Bucket {target_bucket_id} not found in project {project_id}")
-                target_bucket_id = target_bucket["id"]
+                    _die(f"Bucket {bucket_id} not found in project {project_id}")
 
-            await api.patch_task(
+            # Send the full task: Vikunja clears any field missing from an update.
+            await _patch_task_fields(client, task_id, {"project_id": project_id})
+            # Vikunja ignores bucket_id when a task changes project, so place it
+            # in the target bucket explicitly.
+            await api.move_task_to_bucket(
                 client,
-                task_id,
-                {"project_id": project_id, "bucket_id": target_bucket_id},
+                project_id=project_id,
+                view_id=target_view_id,
+                bucket_id=target_bucket["id"],
+                task_id=task_id,
             )
 
             return _mutation_payload(

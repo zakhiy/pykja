@@ -429,23 +429,48 @@ def test_task_project_set_moves_task_to_child_project(pykja_env):
     )
     assert create_bucket.returncode == 0
 
-    create_task = _run(["task", "create", "2", "Cross Project Task"], pykja_env)
+    create_task = _run(
+        [
+            "task", "create", "2", "Cross Project Task",
+            "--priority", "high",
+            "--labels", "bug",
+            "--due-date", "2026-06-01T12:00:00Z",
+        ],
+        pykja_env,
+    )
     assert create_task.returncode == 0
 
     original_task = next(
         task for task in _ls(pykja_env) if task["title"] == "Cross Project Task"
     )
+    describe = _run(
+        ["task", "patch", str(original_task["id"]), "description=Keep me"], pykja_env
+    )
+    assert describe.returncode == 0
+
     result = _run(
-        ["task", "project", "set", str(original_task["id"]), str(child_project["id"])],
+        [
+            "task", "project", "set",
+            str(original_task["id"]), str(child_project["id"]),
+            "--bucket", "inbox",
+        ],
         pykja_env,
     )
     assert result.returncode == 0
     output = _assert_task_mutation(result, "task.project.set")
     assert output["task"]["project"] == "Child Project"
+    assert output["task"]["bucket"] == "Inbox"
 
     updated_task = _task(pykja_env, original_task["id"])
     assert updated_task["project_id"] == child_project["id"]
     assert updated_task["project"] == "Child Project"
+    assert updated_task["bucket"] == "Inbox"
+    # Moving between projects must not clear other fields.
+    assert updated_task["title"] == "Cross Project Task"
+    assert updated_task["description"] == "Keep me"
+    assert updated_task["priority"] == "high"
+    assert updated_task["labels"] == ["bug"]
+    assert updated_task["due_date"] == "2026-06-01T12:00:00Z"
 
     cleanup = _run(["task", "rm", str(original_task["id"])], pykja_env)
     assert cleanup.returncode == 0
