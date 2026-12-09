@@ -16,6 +16,7 @@ PRIORITY_COLORS = {
 }
 
 MAX_TITLE = 30
+MAX_BUCKET = 10
 MAX_LABELS = 12
 
 
@@ -49,8 +50,9 @@ def render_tasks(tasks: list[dict]) -> None:
     t = Table(box=box.SIMPLE_HEAD, show_edge=False)
     t.add_column("ID", style="dim", no_wrap=True, width=5)
     t.add_column("Proj", no_wrap=True, width=5)
+    t.add_column("Bucket", no_wrap=True, width=MAX_BUCKET)
     t.add_column("Done", no_wrap=True, width=5)
-    t.add_column("Due", no_wrap=True, width=7)
+    t.add_column("Due", no_wrap=True, width=8)
     t.add_column("Priority", no_wrap=True, width=8)
     t.add_column("Labels", style="dim", width=MAX_LABELS)
     t.add_column("Title", width=MAX_TITLE)
@@ -81,6 +83,10 @@ def render_tasks(tasks: list[dict]) -> None:
         if len(labels) > 3:
             labels_str += f" +{len(labels) - 3}"
 
+        bucket = task.get("bucket") or ""
+        if len(bucket) > MAX_BUCKET:
+            bucket = bucket[: MAX_BUCKET - 1] + "…"
+
         title = task.get("title", "")
         if len(title) > MAX_TITLE:
             title = title[: MAX_TITLE - 1] + "…"
@@ -88,6 +94,7 @@ def render_tasks(tasks: list[dict]) -> None:
         t.add_row(
             str(task.get("id", "")),
             proj,
+            bucket or "[dim]-[/dim]",
             done_str,
             due,
             f"{color_open}{pri}{color_close}" if color else "[dim]-[/dim]",

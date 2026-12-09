@@ -1,5 +1,10 @@
+import io
 from datetime import datetime, timedelta, timezone
-from pykja.render import _due_date_label
+
+from rich.console import Console
+
+from pykja import render
+from pykja.render import _due_date_label, render_tasks
 
 
 def test_due_date_label_empty():
@@ -38,3 +43,27 @@ def test_due_date_label_deltas():
     far_future = (now + timedelta(days=40))
     expected = far_future.strftime("%b %d")
     assert _due_date_label(far_future.isoformat()) == expected
+
+
+
+def _render_to_text(monkeypatch, tasks):
+    out = io.StringIO()
+    monkeypatch.setattr(render, "console", Console(file=out, width=140, color_system=None))
+    render_tasks(tasks)
+    return out.getvalue()
+
+
+def test_render_tasks_shows_bucket_column(monkeypatch):
+    text = _render_to_text(monkeypatch, [{"id": 1, "title": "Ship it", "bucket": "Doing"}])
+
+    assert "Bucket" in text
+    assert "Doing" in text
+
+
+def test_render_tasks_truncates_long_bucket_titles(monkeypatch):
+    text = _render_to_text(
+        monkeypatch, [{"id": 1, "title": "Ship it", "bucket": "Waiting for review"}]
+    )
+
+    assert "Waiting f…" in text
+    assert "Waiting for review" not in text
