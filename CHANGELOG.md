@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `task ls -f` fits the terminal width: the title column takes the remaining space
+  and the labels column is hidden below about 90 columns, instead of every column
+  being truncated on an 80-column terminal. Titles containing square brackets are
+  shown as typed.
+
 ## [0.1.0] - 2026-12-09
 
 First public release.
