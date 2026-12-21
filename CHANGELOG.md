@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `status` command: checks `VIKUNJA_URL` and `VIKUNJA_TOKEN` and prints the server version
+  and the user the token belongs to. Exits with 1 on failure. `--json` for scripts.
+
+### Changed
+
+- Errors for a rejected token (HTTP 401) now say to check `VIKUNJA_TOKEN`, which may have
+  expired or been revoked.
+
 ### Fixed
 
 - `task ls -f` fits the terminal width: the title column takes the remaining space

@@ -234,6 +234,21 @@ def test_top_level_help_prioritizes_noun_subcommands(pykja_env):
     assert "label" in result.stdout
 
 
+def test_status_reports_seeded_user(pykja_env):
+    result = _run(["status", "--json"], pykja_env)
+    status = json.loads(result.stdout)
+    assert status["username"] == "testuser"
+    assert status["url"] == pykja_env["VIKUNJA_URL"]
+    assert status["version"]
+
+
+def test_status_fails_with_invalid_token(pykja_env):
+    env = {**pykja_env, "VIKUNJA_TOKEN": "tk_" + "0" * 40}
+    result = _run(["status"], env, check=False)
+    assert result.returncode == 1
+    assert "VIKUNJA_TOKEN" in result.stderr
+
+
 def test_projects_returns_project_metadata(pykja_env):
     projects = _projects(pykja_env)
     project = next(

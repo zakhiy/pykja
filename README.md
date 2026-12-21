@@ -40,6 +40,16 @@ export VIKUNJA_URL="https://vikunja.example.com/api/v1"
 export VIKUNJA_TOKEN="tk_..."
 ```
 
+Check that both work:
+
+```bash
+pykja status          # Connected to https://vikunja.example.com/api/v1 as alice (Vikunja v2.7.1)
+pykja status --json
+```
+
+`pykja status` exits with 1 if the server can't be reached or rejects the token. Vikunja API tokens
+expire, so this is the first thing to run when every command starts failing.
+
 The examples below use a project called *Website Relaunch* (ID 2) with the default To-Do, Doing,
 and Done buckets.
 

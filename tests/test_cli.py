@@ -296,3 +296,90 @@ def test_version_option_prints_package_version():
 
     assert result.exit_code == 0
     assert result.stdout.strip() == f"pykja {version('pykja')}"
+
+
+def _fake_vikunja(monkeypatch, handler):
+    """Route the CLI's Vikunja client through an in-process HTTP handler."""
+    from contextlib import asynccontextmanager
+
+    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+
+    @asynccontextmanager
+    async def fake_client():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            yield client
+
+    monkeypatch.setattr(api, "vikunja_client", fake_client)
+
+
+def _status_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v1/info":
+        return httpx.Response(200, json={"version": "v2.7.1"})
+    if request.url.path == "/api/v1/user":
+        return httpx.Response(200, json={"id": 1, "username": "alice", "name": "Alice"})
+    return httpx.Response(404, json={"code": 404, "message": "Not found"})
+
+
+def test_status_reports_server_and_user(monkeypatch):
+    _fake_vikunja(monkeypatch, _status_handler)
+
+    result = CliRunner().invoke(cli.app, ["status"])
+
+    assert result.exit_code == 0
+    assert "http://test.local/api/v1" in result.stdout
+    assert "alice" in result.stdout
+    assert "v2.7.1" in result.stdout
+
+
+def test_status_json_output(monkeypatch):
+    _fake_vikunja(monkeypatch, _status_handler)
+
+    result = CliRunner().invoke(cli.app, ["status", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "url": "http://test.local/api/v1",
+        "version": "v2.7.1",
+        "username": "alice",
+    }
+
+
+def test_status_fails_when_token_is_rejected(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/info":
+            return httpx.Response(200, json={"version": "v2.7.1"})
+        return httpx.Response(
+            401,
+            json={
+                "code": 11,
+                "message": "missing, malformed, expired or otherwise invalid token provided",
+            },
+        )
+
+    _fake_vikunja(monkeypatch, handler)
+
+    result = CliRunner().invoke(cli.app, ["status"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "VIKUNJA_TOKEN" in result.stderr
+
+
+def test_http_error_message_points_at_token_on_401():
+    request = httpx.Request("GET", "http://test.local/api/v1/projects")
+    response = httpx.Response(
+        401,
+        json={
+            "code": 11,
+            "message": "missing, malformed, expired or otherwise invalid token provided",
+        },
+        request=request,
+    )
+    error = httpx.HTTPStatusError("401", request=request, response=response)
+
+    message = _http_error_message(error)
+
+    assert message == (
+        "missing, malformed, expired or otherwise invalid token provided. "
+        "Check VIKUNJA_TOKEN: the token may have expired or been revoked."
+    )

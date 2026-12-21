@@ -142,6 +142,16 @@ async def _get_all_pages(
     return items
 
 
+async def get_server_info(client: httpx.AsyncClient) -> dict:
+    data = await _get(client, "/info")
+    return data if isinstance(data, dict) else {}
+
+
+async def get_current_user(client: httpx.AsyncClient) -> dict:
+    data = await _get(client, "/user")
+    return data if isinstance(data, dict) else {}
+
+
 async def get_projects(client: httpx.AsyncClient, include_archived: bool = True) -> list[dict]:
     projects = await _get_all_pages(client, "/projects")
     if not include_archived:

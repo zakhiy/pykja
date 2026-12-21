@@ -34,9 +34,15 @@ def _http_error_message(exc: httpx.HTTPStatusError) -> str:
     except ValueError:
         body = None
     if isinstance(body, dict) and isinstance(body.get("message"), str):
-        return body["message"]
-    text = exc.response.text.strip()
-    return text or f"HTTP {exc.response.status_code} from {exc.request.url}"
+        message = body["message"]
+    else:
+        text = exc.response.text.strip()
+        message = text or f"HTTP {exc.response.status_code} from {exc.request.url}"
+    if exc.response.status_code == 401:
+        if not message.endswith((".", "!", "?")):
+            message += "."
+        message += " Check VIKUNJA_TOKEN: the token may have expired or been revoked."
+    return message
 
 
 def _emit_mutation_result(payload: dict, message: str, formatted: bool) -> None:
