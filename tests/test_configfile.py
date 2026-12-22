@@ -93,3 +93,87 @@ def test_write_settings_leaves_no_temp_files():
 
 def test_module_does_not_import_logger():
     assert "logger" not in vars(configfile)
+
+
+def test_importing_pykja_reads_no_config_file(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / ".config" / "pykja" / "env").mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
+    env["HOME"] = str(tmp_path)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import pykja.cli, pykja.api, pykja.config"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+
+
+def test_read_config_undecodable_file_warns_and_returns_empty(capsys):
+    config_path().parent.mkdir(parents=True)
+    config_path().write_bytes(b"VIKUNJA_TOKEN=\xff\n")
+
+    assert read_config() == {}
+    err = capsys.readouterr().err
+    assert str(config_path()) in err
+    assert "\xff" not in err
+
+
+def test_read_config_directory_warns_and_returns_empty(capsys):
+    config_path().mkdir(parents=True)
+
+    assert read_config() == {}
+    assert str(config_path()) in capsys.readouterr().err
+
+
+def test_write_settings_unreadable_file_raises_config_error():
+    import pytest
+
+    from pykja.config import ConfigError
+
+    config_path().mkdir(parents=True)
+
+    with pytest.raises(ConfigError, match="Could not"):
+        write_settings({"VIKUNJA_TOKEN": "tk_1"})
+
+
+def test_read_config_last_duplicate_wins():
+    _write("VIKUNJA_TOKEN=old\nVIKUNJA_TOKEN=new\n")
+
+    assert read_config()["VIKUNJA_TOKEN"] == "new"
+
+
+def test_write_settings_follows_symlink(tmp_path):
+    target = tmp_path / "dotfiles" / "pykja-env"
+    target.parent.mkdir()
+    target.write_text("PYKJA_POLL_INTERVAL=5\n")
+    config_path().parent.mkdir(parents=True)
+    config_path().symlink_to(target)
+
+    write_settings({"VIKUNJA_TOKEN": "tk_1"})
+
+    assert config_path().is_symlink()
+    assert target.read_text() == "PYKJA_POLL_INTERVAL=5\nVIKUNJA_TOKEN=tk_1\n"
+
+
+def test_empty_environment_value_falls_back_to_file(monkeypatch):
+    _write("VIKUNJA_TOKEN=tk_file\n")
+    monkeypatch.setenv("VIKUNJA_TOKEN", "")
+
+    assert get_setting("VIKUNJA_TOKEN") == "tk_file"
+    assert setting_source("VIKUNJA_TOKEN") == str(config_path())
+
+
+def test_unreadable_file_warning_is_printed_once(capsys):
+    config_path().mkdir(parents=True)
+
+    get_setting("VIKUNJA_URL")
+    get_setting("VIKUNJA_TOKEN")
+
+    assert capsys.readouterr().err.count("Warning") == 1

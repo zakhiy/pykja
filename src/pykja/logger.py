@@ -56,9 +56,22 @@ def configure_logging() -> None:
     _CONFIGURED = True
 
 
+class _LazyLogger:
+    """Configures logging on first use, so importing pykja reads no settings."""
+
+    def __init__(self, name: str | None):
+        self._name = name
+        self._logger: structlog.typing.FilteringBoundLogger | None = None
+
+    def __getattr__(self, attr: str):
+        if self._logger is None:
+            configure_logging()
+            logger = structlog.get_logger(self._name)
+            if self._name is not None:
+                logger = logger.bind(component=self._name)
+            self._logger = logger
+        return getattr(self._logger, attr)
+
+
 def get_logger(name: str | None = None) -> structlog.typing.FilteringBoundLogger:
-    configure_logging()
-    logger = structlog.get_logger(name)
-    if name is not None:
-        return logger.bind(component=name)
-    return logger
+    return _LazyLogger(name)  # type: ignore[return-value]

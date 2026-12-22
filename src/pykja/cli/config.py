@@ -8,8 +8,8 @@ import typer
 from rich.console import Console
 from rich.markup import escape
 
-from ..configfile import get_setting, write_settings
-from ._shared import _run
+from ..configfile import ConfigError, get_setting, write_settings
+from ._shared import _die, _run
 
 # soft_wrap keeps long URLs and paths on one line, so they can be copied.
 _stdout = Console(soft_wrap=True)
@@ -70,7 +70,7 @@ def _prompt_token(current: str | None) -> str:
 
 def config():
     """Set up the Vikunja URL and API token interactively."""
-    shell_values = {key: os.environ.get(key) for key in (_URL, _TOKEN)}
+    shell_values = {key: os.environ.get(key) or None for key in (_URL, _TOKEN)}
 
     url = normalize_url(typer.prompt("Vikunja URL", default=get_setting(_URL) or None))
     token = _prompt_token(get_setting(_TOKEN))
@@ -78,7 +78,10 @@ def config():
     with _environment({_URL: url, _TOKEN: token}):
         result = _run(_load_status())
 
-    path = write_settings({_URL: url, _TOKEN: token})
+    try:
+        path = write_settings({_URL: url, _TOKEN: token})
+    except ConfigError as err:
+        _die(str(err))
     _stdout.print(f"[green]✓[/green] Saved to {escape(str(path))}")
     _stdout.print(
         f"Connected to {escape(url)} as [bold]{escape(result['username'])}[/bold] "

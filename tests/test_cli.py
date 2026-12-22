@@ -537,3 +537,26 @@ def test_config_and_status_print_long_paths_unbroken(monkeypatch):
     assert len(str(config_path())) > 80
     assert str(config_path()) in configured.stdout
     assert str(config_path()) in status.stdout
+
+
+def test_config_reports_unwritable_file_without_traceback(monkeypatch):
+    from pykja.configfile import config_path
+
+    config_path().mkdir(parents=True)
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 1
+    assert "Could not" in result.stderr
+    assert "Traceback" not in result.output
+
+
+def test_config_ignores_empty_environment_value(monkeypatch):
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+    monkeypatch.setenv("VIKUNJA_TOKEN", "")
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr

@@ -1,12 +1,8 @@
-from .configfile import get_setting
+from .configfile import ConfigError, get_setting
 from .logger import get_logger
 
 
 log = get_logger("config")
-
-
-class ConfigError(RuntimeError):
-    """Raised when required runtime configuration is missing."""
 
 
 PRIORITY_LABELS: dict[int, str] = {
