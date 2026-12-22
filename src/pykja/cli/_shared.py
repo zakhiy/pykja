@@ -5,7 +5,6 @@ import builtins
 import json
 from typing import Annotated
 
-import click
 import httpx
 import typer
 from typer.core import TyperGroup
@@ -33,16 +32,18 @@ class RootGroup(TyperGroup):
 
     _HIDDEN = {"install_completion", "show_completion"}
 
-    def get_params(self, ctx: click.Context) -> list[click.Parameter]:
+    # Typer 0.28 bundles its own copy of Click, so this module avoids importing
+    # click and checks for Typer's classes instead.
+    def get_params(self, ctx: typer.Context) -> list:
         params = super().get_params(ctx)
         for param in params:
             if param.name in self._HIDDEN:
                 param.hidden = True
         return params
 
-    def list_commands(self, ctx: click.Context) -> list[str]:
+    def list_commands(self, ctx: typer.Context) -> list[str]:
         names = super().list_commands(ctx)
-        groups = [n for n in names if isinstance(self.commands[n], click.Group)]
+        groups = [n for n in names if isinstance(self.commands[n], TyperGroup)]
         return groups + [n for n in names if n not in groups]
 
 
