@@ -32,7 +32,9 @@ async def _load_status() -> dict:
 
 
 def _describe_source(source: str | None) -> str:
-    if source is None or source == ENVIRONMENT:
+    if source is None:
+        return "unknown source"
+    if source == ENVIRONMENT:
         return ENVIRONMENT
     home = str(Path.home())
     return "~" + source[len(home):] if source.startswith(home + "/") else source

@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
 - `config` command: asks for the Vikunja URL and API token, checks them against the server,
   and saves them to the config file. Warns when an environment variable overrides the saved value.
 - Settings are read from `~/.config/pykja/env` (`$XDG_CONFIG_HOME/pykja/env`), one `KEY=VALUE`
-  per line. Environment variables override the file.
+  per line, with shell-style comments and quotes. Environment variables override the file.
 
 ### Changed
 

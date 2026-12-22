@@ -177,3 +177,44 @@ def test_unreadable_file_warning_is_printed_once(capsys):
     get_setting("VIKUNJA_TOKEN")
 
     assert capsys.readouterr().err.count("Warning") == 1
+
+
+def test_read_config_strips_inline_comments():
+    _write(
+        "PYKJA_TIMEOUT=5  # seconds\n"
+        "VIKUNJA_TOKEN=\"tk_1\" # quoted, then a comment\n"
+        "VIKUNJA_URL=\"https://x/a # b\"\n"
+        "PYKJA_LOG_LEVEL=a#b\n"
+    )
+
+    assert read_config() == {
+        "PYKJA_TIMEOUT": "5",
+        "VIKUNJA_TOKEN": "tk_1",
+        "VIKUNJA_URL": "https://x/a # b",
+        "PYKJA_LOG_LEVEL": "a#b",
+    }
+
+
+def test_export_with_tab_is_recognised():
+    _write("export\tVIKUNJA_TOKEN=old\n")
+
+    assert read_config() == {"VIKUNJA_TOKEN": "old"}
+    write_settings({"VIKUNJA_TOKEN": "new"})
+    assert config_path().read_text() == "VIKUNJA_TOKEN=new\n"
+
+
+def test_write_settings_replaces_quoted_line():
+    _write('VIKUNJA_TOKEN="old"\n')
+
+    write_settings({"VIKUNJA_TOKEN": "new"})
+
+    assert config_path().read_text() == "VIKUNJA_TOKEN=new\n"
+
+
+def test_write_settings_makes_existing_directory_private():
+    config_path().parent.mkdir(parents=True, mode=0o755)
+    config_path().parent.chmod(0o755)
+
+    write_settings({"VIKUNJA_TOKEN": "tk_1"})
+
+    assert stat.S_IMODE(config_path().parent.stat().st_mode) == 0o700

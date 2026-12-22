@@ -6,6 +6,7 @@ import the logger, because the logger reads its settings through it.
 
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -39,15 +40,22 @@ def _parse_line(line: str) -> tuple[str, str] | None:
     line = line.strip()
     if not line or line.startswith("#"):
         return None
-    line = line.removeprefix("export ").lstrip()
+    line = re.sub(r"^export\s+", "", line)
     key, sep, value = line.partition("=")
     key = key.strip()
     if not sep or not key or not key.replace("_", "").isalnum():
         return None
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        value = value[1:-1]
-    return key, value
+    return key, _parse_value(value.strip())
+
+
+def _parse_value(value: str) -> str:
+    # Like a shell: a quoted value ends at its closing quote, and in an unquoted
+    # value a # after whitespace starts a comment.
+    if value[:1] in ("'", '"'):
+        end = value.find(value[0], 1)
+        if end != -1:
+            return value[1:end]
+    return re.split(r"\s+#", value, maxsplit=1)[0].strip()
 
 
 def read_config(path: Path | None = None) -> dict[str, str]:
@@ -109,12 +117,15 @@ def write_settings(updates: dict[str, str], path: Path | None = None) -> Path:
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        target.parent.chmod(0o700)
         fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".env.")
     except OSError as err:
         raise ConfigError(f"Could not write {target}: {_reason(err)}") from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write("\n".join(out) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, target)
     except BaseException as err:

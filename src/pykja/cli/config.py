@@ -10,11 +10,10 @@ from rich.markup import escape
 
 from ..configfile import ConfigError, get_setting, write_settings
 from ._shared import _die, _run
+from .status import _load_status
 
 # soft_wrap keeps long URLs and paths on one line, so they can be copied.
 _stdout = Console(soft_wrap=True)
-from .status import _load_status
-
 _stderr = Console(stderr=True)
 
 _URL = "VIKUNJA_URL"

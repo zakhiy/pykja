@@ -560,3 +560,34 @@ def test_config_ignores_empty_environment_value(monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert "Warning" not in result.stderr
+
+
+def test_config_does_not_save_when_server_is_unreachable(monkeypatch):
+    from pykja.configfile import config_path
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    _fake_vikunja(monkeypatch, handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 1
+    assert "Could not reach Vikunja" in result.stderr
+    assert not config_path().exists()
+
+
+def test_config_warns_when_environment_overrides_url(monkeypatch):
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+    monkeypatch.setenv("VIKUNJA_URL", "http://other.local/api/v1")
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert "VIKUNJA_URL is also set in your environment" in result.stderr
+
+
+def test_status_describes_missing_source_as_unset():
+    from pykja.cli.status import _sources_line
+
+    assert _sources_line(None, None) == "URL and token from unknown source"

@@ -48,7 +48,7 @@ both against the server before saving, and saves nothing if the check fails. Run
 again to replace an expired token; pressing Enter at a prompt keeps the current value.
 
 The settings go to `~/.config/pykja/env` (`$XDG_CONFIG_HOME/pykja/env` if that is set), one
-`KEY=VALUE` per line. Environment variables override the file, which is useful in CI or for a
+`KEY=VALUE` per line. As in a shell script, `#` starts a comment and values may be quoted. Environment variables override the file, which is useful in CI or for a
 one-off command:
 
 ```bash
