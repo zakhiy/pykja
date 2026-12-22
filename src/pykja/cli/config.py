@@ -5,12 +5,14 @@ import os
 import sys
 
 import typer
-from rich import print
 from rich.console import Console
 from rich.markup import escape
 
 from ..configfile import get_setting, write_settings
 from ._shared import _run
+
+# soft_wrap keeps long URLs and paths on one line, so they can be copied.
+_stdout = Console(soft_wrap=True)
 from .status import _load_status
 
 _stderr = Console(stderr=True)
@@ -77,8 +79,8 @@ def config():
         result = _run(_load_status())
 
     path = write_settings({_URL: url, _TOKEN: token})
-    print(f"[green]✓[/green] Saved to {escape(str(path))}")
-    print(
+    _stdout.print(f"[green]✓[/green] Saved to {escape(str(path))}")
+    _stdout.print(
         f"Connected to {escape(url)} as [bold]{escape(result['username'])}[/bold] "
         f"(Vikunja {escape(result['version'])})"
     )

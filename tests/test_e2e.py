@@ -53,13 +53,16 @@ MUTATION_TASK_ATTRS = {
 }
 
 
-def _run(args: list[str], env: dict, check: bool = True) -> subprocess.CompletedProcess:
+def _run(
+    args: list[str], env: dict, check: bool = True, input: str | None = None
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["uv", "run", "pykja", *args],
         env=env,
         capture_output=True,
         text=True,
         check=check,
+        input=input,
     )
 
 
@@ -247,6 +250,26 @@ def test_status_fails_with_invalid_token(pykja_env):
     result = _run(["status"], env, check=False)
     assert result.returncode == 1
     assert "VIKUNJA_TOKEN" in result.stderr
+
+
+def test_config_then_status_uses_file(pykja_env, tmp_path):
+    env = {
+        key: value
+        for key, value in pykja_env.items()
+        if key not in ("VIKUNJA_URL", "VIKUNJA_TOKEN")
+    }
+    env["XDG_CONFIG_HOME"] = str(tmp_path)
+
+    configured = _run(
+        ["config"],
+        env,
+        input=f"{pykja_env['VIKUNJA_URL']}\n{pykja_env['VIKUNJA_TOKEN']}\n",
+    )
+    assert configured.returncode == 0
+
+    status = json.loads(_run(["status", "--json"], env).stdout)
+    assert status["username"] == "testuser"
+    assert status["token_source"] == str(tmp_path / "pykja" / "env")
 
 
 def test_projects_returns_project_metadata(pykja_env):

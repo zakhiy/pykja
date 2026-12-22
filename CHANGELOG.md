@@ -10,11 +10,17 @@ All notable changes to this project are documented here. The format follows
 
 - `status` command: checks `VIKUNJA_URL` and `VIKUNJA_TOKEN` and prints the server version
   and the user the token belongs to. Exits with 1 on failure. `--json` for scripts.
+- `config` command: asks for the Vikunja URL and API token, checks them against the server,
+  and saves them to the config file. Warns when an environment variable overrides the saved value.
+- Settings are read from `~/.config/pykja/env` (`$XDG_CONFIG_HOME/pykja/env`), one `KEY=VALUE`
+  per line. Environment variables override the file.
 
 ### Changed
 
 - Errors for a rejected token (HTTP 401) now say to check `VIKUNJA_TOKEN`, which may have
   expired or been revoked.
+- `status` shows whether the URL and token came from the environment or the config file.
+- Errors for an unset `VIKUNJA_URL` or `VIKUNJA_TOKEN` suggest running `pykja config`.
 
 ### Fixed
 

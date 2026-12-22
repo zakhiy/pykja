@@ -333,6 +333,9 @@ def test_status_reports_server_and_user(monkeypatch):
 
 
 def test_status_json_output(monkeypatch):
+    from pykja.configfile import config_path, write_settings
+
+    write_settings({"VIKUNJA_TOKEN": "tk_file"})
     _fake_vikunja(monkeypatch, _status_handler)
 
     result = CliRunner().invoke(cli.app, ["status", "--json"])
@@ -342,7 +345,34 @@ def test_status_json_output(monkeypatch):
         "url": "http://test.local/api/v1",
         "version": "v2.7.1",
         "username": "alice",
+        "url_source": "environment",
+        "token_source": str(config_path()),
     }
+
+
+def test_status_reports_sources(monkeypatch):
+    from pykja.configfile import write_settings
+
+    write_settings({"VIKUNJA_TOKEN": "tk_file"})
+    _fake_vikunja(monkeypatch, _status_handler)
+
+    result = CliRunner().invoke(cli.app, ["status"])
+
+    assert result.exit_code == 0
+    assert "URL from environment, token from" in result.stdout
+    assert "pykja/env" in result.stdout
+
+
+def test_status_reports_single_source_when_both_match(monkeypatch):
+    from pykja.configfile import write_settings
+
+    write_settings({"VIKUNJA_URL": "http://test.local/api/v1", "VIKUNJA_TOKEN": "tk_file"})
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["status"])
+
+    assert result.exit_code == 0
+    assert "URL and token from" in result.stdout
 
 
 def test_status_fails_when_token_is_rejected(monkeypatch):
@@ -495,3 +525,15 @@ def test_config_warns_when_environment_overrides(monkeypatch):
     assert "VIKUNJA_TOKEN" in result.stderr
     assert "environment" in result.stderr
     assert "VIKUNJA_URL" not in result.stderr
+
+
+def test_config_and_status_print_long_paths_unbroken(monkeypatch):
+    from pykja.configfile import config_path
+
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+    configured = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+    status = CliRunner().invoke(cli.app, ["status"])
+
+    assert len(str(config_path())) > 80
+    assert str(config_path()) in configured.stdout
+    assert str(config_path()) in status.stdout

@@ -33,22 +33,40 @@ get a table or a one-line status instead.
 ### Setup
 
 pykja needs the URL of your Vikunja API and an API token. Create a token in Vikunja under
-**Settings → API Tokens**, then export both:
+**Settings → API Tokens**, then run:
+
+```console
+$ pykja config
+Vikunja URL: vikunja.example.com
+API token:
+✓ Saved to /home/alice/.config/pykja/env
+Connected to https://vikunja.example.com/api/v1 as alice (Vikunja v2.7.1)
+```
+
+The token is typed hidden. `https://` and `/api/v1` are added to the URL when missing. pykja checks
+both against the server before saving, and saves nothing if the check fails. Run `pykja config`
+again to replace an expired token; pressing Enter at a prompt keeps the current value.
+
+The settings go to `~/.config/pykja/env` (`$XDG_CONFIG_HOME/pykja/env` if that is set), one
+`KEY=VALUE` per line. Environment variables override the file, which is useful in CI or for a
+one-off command:
 
 ```bash
 export VIKUNJA_URL="https://vikunja.example.com/api/v1"
 export VIKUNJA_TOKEN="tk_..."
 ```
 
-Check that both work:
+Check that the settings work, and where they come from:
 
-```bash
-pykja status          # Connected to https://vikunja.example.com/api/v1 as alice (Vikunja v2.7.1)
-pykja status --json
+```console
+$ pykja status
+✓ Connected to https://vikunja.example.com/api/v1 as alice (Vikunja v2.7.1)
+URL and token from ~/.config/pykja/env
 ```
 
 `pykja status` exits with 1 if the server can't be reached or rejects the token. Vikunja API tokens
-expire, so this is the first thing to run when every command starts failing.
+expire, so this is the first thing to run when every command starts failing. `pykja status --json`
+prints the same information as JSON.
 
 The examples below use a project called *Website Relaunch* (ID 2) with the default To-Do, Doing,
 and Done buckets.
@@ -293,6 +311,9 @@ pip install pykja
 Task and bucket commands use each project's kanban view. Vikunja creates one for every new project.
 
 ## Configuration
+
+Each setting can be an environment variable or a `KEY=VALUE` line in `~/.config/pykja/env`.
+Environment variables take precedence. `pykja config` writes the first two.
 
 | Variable | Required | Description |
 | --- | --- | --- |

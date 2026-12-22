@@ -24,7 +24,7 @@ def require_token() -> str:
     token = get_setting("VIKUNJA_TOKEN")
     if not token:
         log.debug("config_missing_token", env_var="VIKUNJA_TOKEN")
-        raise ConfigError("VIKUNJA_TOKEN is unset.")
+        raise ConfigError("VIKUNJA_TOKEN is unset. Run `pykja config` to set it up.")
     return token
 
 
@@ -32,7 +32,7 @@ def require_url() -> str:
     base = (get_setting("VIKUNJA_URL") or "").strip().rstrip("/")
     if not base:
         log.debug("config_missing_url", env_var="VIKUNJA_URL")
-        raise ConfigError("VIKUNJA_URL is unset.")
+        raise ConfigError("VIKUNJA_URL is unset. Run `pykja config` to set it up.")
     return base
 
 
