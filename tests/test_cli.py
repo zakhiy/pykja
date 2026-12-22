@@ -527,9 +527,11 @@ def test_config_warns_when_environment_overrides(monkeypatch):
     assert "VIKUNJA_URL" not in result.stderr
 
 
-def test_config_and_status_print_long_paths_unbroken(monkeypatch):
+def test_config_and_status_print_long_paths_unbroken(monkeypatch, tmp_path):
     from pykja.configfile import config_path
 
+    # Longer than the 80-column test terminal on any OS.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ("x" * 80)))
     _fake_vikunja(monkeypatch, _status_handler, set_url=False)
     configured = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
     status = CliRunner().invoke(cli.app, ["status"])
