@@ -1,5 +1,4 @@
-import os
-
+from .configfile import get_setting
 from .logger import get_logger
 
 
@@ -22,7 +21,7 @@ PRIORITY_NAMES: dict[str, int] = {v: k for k, v in PRIORITY_LABELS.items() if v}
 
 
 def require_token() -> str:
-    token = os.getenv("VIKUNJA_TOKEN")
+    token = get_setting("VIKUNJA_TOKEN")
     if not token:
         log.debug("config_missing_token", env_var="VIKUNJA_TOKEN")
         raise ConfigError("VIKUNJA_TOKEN is unset.")
@@ -30,7 +29,7 @@ def require_token() -> str:
 
 
 def require_url() -> str:
-    base = os.getenv("VIKUNJA_URL", "").strip().rstrip("/")
+    base = (get_setting("VIKUNJA_URL") or "").strip().rstrip("/")
     if not base:
         log.debug("config_missing_url", env_var="VIKUNJA_URL")
         raise ConfigError("VIKUNJA_URL is unset.")
@@ -38,7 +37,7 @@ def require_url() -> str:
 
 
 def request_timeout() -> float:
-    raw = os.getenv("PYKJA_TIMEOUT", "30")
+    raw = get_setting("PYKJA_TIMEOUT") or "30"
     try:
         timeout = float(raw)
     except ValueError as err:

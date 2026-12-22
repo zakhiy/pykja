@@ -33,3 +33,11 @@ def test_request_timeout_rejects_invalid_values(monkeypatch):
 def test_require_url_strips_trailing_slash(monkeypatch):
     monkeypatch.setenv("VIKUNJA_URL", "https://vikunja.example.com/api/v1/ ")
     assert require_url() == "https://vikunja.example.com/api/v1"
+
+
+def test_require_token_reads_config_file():
+    from pykja.configfile import write_settings
+
+    write_settings({"VIKUNJA_TOKEN": "tk_file"})
+
+    assert require_token() == "tk_file"

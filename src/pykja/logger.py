@@ -1,8 +1,9 @@
 import logging
-import os
 import sys
 
 import structlog
+
+from .configfile import get_setting
 
 
 _LOG_LEVELS = {
@@ -17,7 +18,7 @@ _CONFIGURED = False
 
 
 def _get_renderer() -> structlog.typing.Processor:
-    log_format = os.getenv("PYKJA_LOG_FORMAT", "auto").lower().strip()
+    log_format = (get_setting("PYKJA_LOG_FORMAT") or "auto").lower().strip()
 
     if log_format == "json":
         return structlog.processors.JSONRenderer()
@@ -34,7 +35,7 @@ def configure_logging() -> None:
     if _CONFIGURED:
         return
 
-    level_name = os.getenv("PYKJA_LOG_LEVEL", "WARNING").upper().strip()
+    level_name = (get_setting("PYKJA_LOG_LEVEL") or "WARNING").upper().strip()
     level = _LOG_LEVELS.get(level_name, logging.WARNING)
 
     structlog.configure(

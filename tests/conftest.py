@@ -8,10 +8,11 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _isolate_vikunja_env(monkeypatch):
-    """Keep the developer's real Vikunja credentials out of tests."""
+def _isolate_vikunja_env(monkeypatch, tmp_path):
+    """Keep the developer's real Vikunja credentials and config file out of tests."""
     monkeypatch.delenv("VIKUNJA_URL", raising=False)
     monkeypatch.delenv("VIKUNJA_TOKEN", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
 
 
 @pytest.fixture(scope="session")
@@ -124,9 +125,10 @@ def vikunja_env():
 
 
 @pytest.fixture(scope="session")
-def pykja_env(vikunja_env):
+def pykja_env(vikunja_env, tmp_path_factory):
     """Environment for running the CLI directly against test Vikunja."""
     env = os.environ.copy()
+    env["XDG_CONFIG_HOME"] = str(tmp_path_factory.mktemp("xdg"))
     env["VIKUNJA_URL"] = vikunja_env["VIKUNJA_URL"]
     env["VIKUNJA_TOKEN"] = vikunja_env["VIKUNJA_TOKEN"]
     for key, value in vikunja_env.items():
