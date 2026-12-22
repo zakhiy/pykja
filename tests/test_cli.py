@@ -621,3 +621,36 @@ def test_usage_errors_are_plain_text():
     assert result.exit_code == 2
     assert "No such command" in result.stderr
     assert "╭" not in result.stderr
+
+
+def _help_section(text: str, title: str) -> list[str]:
+    section = text.split(f"{title}:\n", 1)[1].split("\n\n", 1)[0]
+    return [line.split()[0] for line in section.splitlines() if line.startswith("  ") and line.strip()]
+
+
+def test_root_help_lists_everyday_commands_first():
+    result = CliRunner().invoke(cli.app, ["--help"])
+
+    assert _help_section(result.stdout, "Commands") == [
+        "task",
+        "project",
+        "label",
+        "status",
+        "config",
+    ]
+
+
+def test_root_help_hides_completion_options():
+    result = CliRunner().invoke(cli.app, ["--help"])
+
+    assert _help_section(result.stdout, "Options") == ["--version", "--help"]
+
+
+def test_completion_options_still_work(monkeypatch):
+    # Typer's switch for naming the shell instead of detecting it from parent processes.
+    monkeypatch.setenv("_TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION", "1")
+
+    result = CliRunner().invoke(cli.app, ["--show-completion", "zsh"])
+
+    assert result.exit_code == 0
+    assert "compdef" in result.stdout

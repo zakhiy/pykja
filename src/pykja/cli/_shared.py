@@ -5,8 +5,10 @@ import builtins
 import json
 from typing import Annotated
 
+import click
 import httpx
 import typer
+from typer.core import TyperGroup
 from rich import print
 from rich.console import Console
 from rich.markup import escape
@@ -20,6 +22,28 @@ MutationFormattedOption = Annotated[
     bool,
     typer.Option("--formatted", "-f", help="Output human-readable status"),
 ]
+
+
+class RootGroup(TyperGroup):
+    """Lists command groups before single commands and hides the completion flags.
+
+    `--install-completion` and `--show-completion` still work; they are only left
+    out of `--help`, which Typer offers no setting for.
+    """
+
+    _HIDDEN = {"install_completion", "show_completion"}
+
+    def get_params(self, ctx: click.Context) -> list[click.Parameter]:
+        params = super().get_params(ctx)
+        for param in params:
+            if param.name in self._HIDDEN:
+                param.hidden = True
+        return params
+
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        names = super().list_commands(ctx)
+        groups = [n for n in names if isinstance(self.commands[n], click.Group)]
+        return groups + [n for n in names if n not in groups]
 
 
 def make_app(**kwargs) -> typer.Typer:

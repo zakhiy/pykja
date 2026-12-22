@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 - `status` shows whether the URL and token came from the environment or the config file.
 - Errors for an unset `VIKUNJA_URL` or `VIKUNJA_TOKEN` suggest running `pykja config`.
 - `--help` and usage errors are plain text, like most command-line tools, instead of Rich panels.
+- `pykja --help` lists `task`, `project` and `label` first and no longer shows the shell completion
+  options. `--install-completion` and `--show-completion` still work and are described in the README.
 
 ### Fixed
 

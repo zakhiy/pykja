@@ -308,6 +308,14 @@ pipx install pykja
 pip install pykja
 ```
 
+To enable shell completion for bash, zsh, fish or PowerShell, run this once and restart the shell:
+
+```bash
+pykja --install-completion
+```
+
+`pykja --show-completion` prints the script instead, to install it by hand.
+
 Task and bucket commands use each project's kanban view. Vikunja creates one for every new project.
 
 ## Configuration
