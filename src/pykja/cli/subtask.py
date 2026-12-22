@@ -14,6 +14,7 @@ from ._shared import (
     _emit_mutation_result,
     _mutation_payload,
     _run,
+    make_app,
 )
 from ._tasks import (
     _find_task,
@@ -25,7 +26,7 @@ from ._tasks import (
     _subtask_relations,
 )
 
-task_subtask_app = typer.Typer(help="Manage subtasks for a task.")
+task_subtask_app = make_app(help="Manage subtasks for a task.")
 
 
 @task_subtask_app.command("ls")

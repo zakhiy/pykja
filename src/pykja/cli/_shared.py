@@ -22,6 +22,11 @@ MutationFormattedOption = Annotated[
 ]
 
 
+def make_app(**kwargs) -> typer.Typer:
+    """A Typer app with plain help and error output instead of Rich panels."""
+    return typer.Typer(rich_markup_mode=None, **kwargs)
+
+
 def _die(message: str) -> None:
     _stderr.print(f"[bold red]Error:[/] {escape(message)}", soft_wrap=True)
     raise typer.Exit(1)

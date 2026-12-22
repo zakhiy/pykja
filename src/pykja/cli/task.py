@@ -17,6 +17,7 @@ from ._shared import (
     _emit_mutation_result,
     _mutation_payload,
     _run,
+    make_app,
 )
 from ._tasks import (
     _affected_buckets,
@@ -39,9 +40,9 @@ from ._tasks import (
     _task_position,
 )
 
-task_app = typer.Typer(help="Manage tasks on kanban boards.")
-task_project_app = typer.Typer(help="Manage task project assignment.")
-task_label_app = typer.Typer(help="Manage labels on a task.")
+task_app = make_app(help="Manage tasks on kanban boards.")
+task_project_app = make_app(help="Manage task project assignment.")
+task_label_app = make_app(help="Manage labels on a task.")
 task_app.add_typer(task_project_app, name="project")
 task_app.add_typer(task_label_app, name="label")
 

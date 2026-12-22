@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
   expired or been revoked.
 - `status` shows whether the URL and token came from the environment or the config file.
 - Errors for an unset `VIKUNJA_URL` or `VIKUNJA_TOKEN` suggest running `pykja config`.
+- `--help` and usage errors are plain text, like most command-line tools, instead of Rich panels.
 
 ### Fixed
 

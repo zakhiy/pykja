@@ -6,13 +6,14 @@ from typing import Annotated
 import typer
 
 from . import config as config_cli
+from ._shared import make_app
 from . import status as status_cli
 from .label import label_app
 from .project import project_app
 from .subtask import task_subtask_app
 from .task import task_app
 
-app = typer.Typer(
+app = make_app(
     name="pykja",
     help="Command-line client for Vikunja kanban boards.",
     no_args_is_help=True,

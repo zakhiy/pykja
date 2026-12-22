@@ -13,9 +13,10 @@ from ._shared import (
     _emit_mutation_result,
     _mutation_payload,
     _run,
+    make_app,
 )
 
-label_app = typer.Typer(help="Manage labels.")
+label_app = make_app(help="Manage labels.")
 
 
 async def _load_labels() -> list[dict]:

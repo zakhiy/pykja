@@ -591,3 +591,31 @@ def test_status_describes_missing_source_as_unset():
     from pykja.cli.status import _sources_line
 
     assert _sources_line(None, None) == "URL and token from unknown source"
+
+
+def _command_paths(command, path=()):
+    yield path
+    for name, sub in getattr(command, "commands", {}).items():
+        yield from _command_paths(sub, (*path, name))
+
+
+def test_help_is_plain_text_for_every_command():
+    import typer.main
+
+    root = typer.main.get_command(cli.app)
+    paths = list(_command_paths(root))
+    assert ("task", "subtask", "ls") in paths
+
+    for path in paths:
+        result = CliRunner().invoke(cli.app, [*path, "--help"])
+        assert result.exit_code == 0, path
+        assert result.stdout.startswith("Usage: pykja"), path
+        assert "╭" not in result.stdout, path
+
+
+def test_usage_errors_are_plain_text():
+    result = CliRunner().invoke(cli.app, ["nope"])
+
+    assert result.exit_code == 2
+    assert "No such command" in result.stderr
+    assert "╭" not in result.stderr

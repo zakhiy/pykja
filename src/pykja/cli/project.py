@@ -16,10 +16,11 @@ from ._shared import (
     _emit_mutation_result,
     _mutation_payload,
     _run,
+    make_app,
 )
 
-project_app = typer.Typer(help="Manage projects.")
-project_bucket_app = typer.Typer(help="Manage project kanban buckets.")
+project_app = make_app(help="Manage projects.")
+project_bucket_app = make_app(help="Manage project kanban buckets.")
 project_app.add_typer(project_bucket_app, name="bucket")
 
 
