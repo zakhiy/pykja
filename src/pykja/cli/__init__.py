@@ -5,9 +5,10 @@ from typing import Annotated
 
 import typer
 
+from . import config as config_cli
+from . import status as status_cli
 from .label import label_app
 from .project import project_app
-from .status import status
 from .subtask import task_subtask_app
 from .task import task_app
 
@@ -20,7 +21,8 @@ app.add_typer(project_app, name="project")
 app.add_typer(task_app, name="task")
 app.add_typer(label_app, name="label")
 task_app.add_typer(task_subtask_app, name="subtask")
-app.command("status")(status)
+app.command("status")(status_cli.status)
+app.command("config")(config_cli.config)
 
 
 def _print_version(value: bool) -> None:

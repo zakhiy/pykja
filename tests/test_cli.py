@@ -298,11 +298,12 @@ def test_version_option_prints_package_version():
     assert result.stdout.strip() == f"pykja {version('pykja')}"
 
 
-def _fake_vikunja(monkeypatch, handler):
+def _fake_vikunja(monkeypatch, handler, *, set_url: bool = True):
     """Route the CLI's Vikunja client through an in-process HTTP handler."""
     from contextlib import asynccontextmanager
 
-    monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
+    if set_url:
+        monkeypatch.setenv("VIKUNJA_URL", "http://test.local/api/v1")
 
     @asynccontextmanager
     async def fake_client():
@@ -383,3 +384,114 @@ def test_http_error_message_points_at_token_on_401():
         "missing, malformed, expired or otherwise invalid token provided. "
         "Check VIKUNJA_TOKEN: the token may have expired or been revoked."
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("vikunja.example.com", "https://vikunja.example.com/api/v1"),
+        ("https://v.example.com/", "https://v.example.com/api/v1"),
+        ("http://localhost:3456/api/v1/", "http://localhost:3456/api/v1"),
+        ("  https://v.example.com/api/v1  ", "https://v.example.com/api/v1"),
+    ],
+)
+def test_normalize_url(raw, expected):
+    from pykja.cli.config import normalize_url
+
+    assert normalize_url(raw) == expected
+
+
+def test_config_saves_url_and_token(monkeypatch):
+    from pykja.configfile import read_config
+
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert read_config() == {
+        "VIKUNJA_URL": "http://test.local/api/v1",
+        "VIKUNJA_TOKEN": "tk_new",
+    }
+    after_prompts = result.output.split("✓ Saved", 1)[1]
+    assert "tk_new" not in after_prompts
+    assert "alice" in after_prompts
+
+
+def test_config_hides_token_on_a_terminal(monkeypatch):
+    from pykja.cli import config as config_cli
+
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+    monkeypatch.setattr(config_cli, "_hide_token_input", lambda: True)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert "tk_new" not in result.output
+
+
+def test_config_empty_token_keeps_current(monkeypatch):
+    from pykja.configfile import read_config, write_settings
+
+    write_settings({"VIKUNJA_URL": "http://test.local/api/v1", "VIKUNJA_TOKEN": "tk_old"})
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="\n\n")
+
+    assert result.exit_code == 0, result.output
+    assert read_config()["VIKUNJA_TOKEN"] == "tk_old"
+    assert "tk_old" not in result.output
+
+
+def test_config_reprompts_for_empty_token_when_none_saved(monkeypatch):
+    from pykja.configfile import read_config
+
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\n\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert read_config()["VIKUNJA_TOKEN"] == "tk_new"
+
+
+def test_config_does_not_save_when_check_fails(monkeypatch):
+    from pykja.configfile import config_path
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/info":
+            return httpx.Response(200, json={"version": "v2.7.1"})
+        return httpx.Response(401, json={"code": 11, "message": "invalid token provided"})
+
+    _fake_vikunja(monkeypatch, handler, set_url=False)
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_bad\n")
+
+    assert result.exit_code == 1
+    assert not config_path().exists()
+    assert "VIKUNJA_TOKEN" in result.stderr
+
+
+def test_config_restores_environment_after_check(monkeypatch):
+    import os
+
+    _fake_vikunja(monkeypatch, _status_handler, set_url=False)
+
+    CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert "VIKUNJA_URL" not in os.environ
+    assert "VIKUNJA_TOKEN" not in os.environ
+
+
+def test_config_warns_when_environment_overrides(monkeypatch):
+    from pykja.configfile import read_config
+
+    _fake_vikunja(monkeypatch, _status_handler)
+    monkeypatch.setenv("VIKUNJA_TOKEN", "tk_env")
+
+    result = CliRunner().invoke(cli.app, ["config"], input="http://test.local\ntk_new\n")
+
+    assert result.exit_code == 0, result.output
+    assert read_config()["VIKUNJA_TOKEN"] == "tk_new"
+    assert "VIKUNJA_TOKEN" in result.stderr
+    assert "environment" in result.stderr
+    assert "VIKUNJA_URL" not in result.stderr
